@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// A small rotary knob that shows its value (whole dB, no unit) in the centre. Drag up/down or scroll to change it.
+/// A small rotary knob that shows its value (whole dB, no unit) in the centre, with a continuous light bar around it.
+/// Drag up/down or scroll to change it.
 struct GainKnob: NSViewRepresentable {
     var value: Double
     var range: ClosedRange<Double>
@@ -38,10 +39,10 @@ final class KnobView: NSView {
     private static let dragPointsPerDB: CGFloat = 4
     private static let scrollPointsPerDB: CGFloat = 6
 
-    private static let dotCount = 11
-    /// Clock angles, clockwise from 12 o'clock: the ring runs from 7 o'clock through 12 to 5 o'clock.
+    /// Clock angles, clockwise from 12 o'clock: the light bar runs from 7 o'clock through 12 to 5 o'clock.
     private static let ringStart = 210.0
     private static let ringSweep = 300.0
+    private static let ringWidth: CGFloat = 2.2
 
     override var isFlipped: Bool { false }
     override var acceptsFirstResponder: Bool { isEnabledState }
@@ -136,19 +137,25 @@ final class KnobView: NSView {
 
         let span = range.upperBound - range.lowerBound
         let fraction = span > 0 ? min(max((value - range.lowerBound) / span, 0), 1) : 0
-        let lit = isEnabledState && !muted ? Int((fraction * Double(Self.dotCount)).rounded()) : 0
-        let ringRadius = radius - 2.5
-        let dotDiameter: CGFloat = 1.8
-        for index in 0..<Self.dotCount {
-            let degrees = Self.ringStart + Self.ringSweep * Double(index) / Double(Self.dotCount - 1)
-            let radians = degrees * .pi / 180
-            let dot = NSRect(
-                x: center.x + ringRadius * CGFloat(sin(radians)) - dotDiameter / 2,
-                y: center.y + ringRadius * CGFloat(cos(radians)) - dotDiameter / 2,
-                width: dotDiameter, height: dotDiameter
+        let ringRadius = radius - 1.6
+        // AppKit arcs use degrees counter-clockwise from 3 o'clock; convert from clock angles and sweep clockwise.
+        let startAngle = 90 - Self.ringStart
+        func arc(sweepFraction: Double) -> NSBezierPath {
+            let path = NSBezierPath()
+            path.appendArc(
+                withCenter: center, radius: ringRadius,
+                startAngle: startAngle, endAngle: startAngle - Self.ringSweep * sweepFraction, clockwise: true
             )
-            (index < lit ? NSColor.controlAccentColor : NSColor.tertiaryLabelColor.withAlphaComponent(0.5)).setFill()
-            NSBezierPath(ovalIn: dot).fill()
+            path.lineWidth = Self.ringWidth
+            path.lineCapStyle = .round
+            return path
+        }
+
+        NSColor.tertiaryLabelColor.withAlphaComponent(0.35).setStroke()
+        arc(sweepFraction: 1).stroke()
+        if isEnabledState, fraction > 0 {
+            (muted ? NSColor.tertiaryLabelColor : NSColor.controlAccentColor).setStroke()
+            arc(sweepFraction: fraction).stroke()
         }
 
         let text = isEnabledState ? "\(Int(value.rounded()))" : "—"
