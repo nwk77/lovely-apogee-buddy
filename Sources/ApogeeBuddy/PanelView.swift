@@ -133,7 +133,7 @@ struct PanelView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(Array(meters.channels.enumerated()), id: \.offset) { index, reading in
-                    MeterRow(label: "In \(index + 1)", reading: reading)
+                    MeterRow(label: "IN \(index + 1)", reading: reading)
                 }
                 MeterScale()
             }
@@ -143,11 +143,12 @@ struct PanelView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Toggle("Auto-Run", isOn: Binding(
+                Toggle("Auto Run", isOn: Binding(
                     get: { loginItem.isEnabled },
                     set: { loginItem.set($0) }
                 ))
                 .toggleStyle(.checkbox)
+                .font(.caption)
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")

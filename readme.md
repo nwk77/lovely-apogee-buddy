@@ -10,9 +10,9 @@ A lightweight macOS menu bar utility for the Apogee Duet 3. Click the menu bar i
 
 - **Main output (speakers)**: level slider (dB) + mute, kept in sync with hardware/system changes via public Core Audio APIs.
 - **Headphone (HP) output**: independent level slider + mute, via Apogee's local `ApogeeGlue` service (see below).
-- **Input level meters**: In 1 / In 2 peak meters with peak hold and clip indicators.
+- **Input level meters**: IN 1 / IN 2 peak meters with peak hold and clip indicators.
 - **Menu bar status icon**: reflects Main volume level, mute, and a disconnected state.
-- **Auto-Run** (launch at login) (via `SMAppService`).
+- **Auto Run** (launch at login) (via `SMAppService`).
 - Shows device name, sample rate, and connection status; hot-plug aware.
 
 Meters and the headphone connection run only while the panel is open, so idle CPU stays at zero.
