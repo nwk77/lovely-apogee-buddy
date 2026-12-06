@@ -86,7 +86,10 @@ struct GlueMeterTests {
         triples[10] = [0, -20, -20]
         let frame = GlueProtocol.meterLevels(body(uid: "duetX", triples: triples), deviceUID: "duetX")
         #expect(frame?.inputs == [-34.2, -84.3])
-        #expect(frame?.outputs == [-9, -20])
+        #expect(frame?.outputs == [
+            GlueProtocol.StereoLevel(left: -12, right: -9),
+            GlueProtocol.StereoLevel(left: -20, right: -.infinity),
+        ])
     }
 
     @Test func ignoresOtherDevicesAndShortMessages() {

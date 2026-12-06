@@ -214,11 +214,16 @@ enum GlueProtocol {
     static let inputMeterTriples = [4, 5]
     static let outputMeterTriples = [[8, 9], [10, 11]]
 
+    struct StereoLevel: Equatable {
+        var left: Float
+        var right: Float
+    }
+
     struct MeterFrame: Equatable {
         /// IN 1, IN 2 in dBFS.
         var inputs: [Float]
-        /// Main, HP in dBFS (louder of L/R), pre-fader; empty if the message is too short.
-        var outputs: [Float]
+        /// Main, HP left/right in dBFS, pre-fader; empty if the message is too short.
+        var outputs: [StereoLevel]
     }
 
     static func meterLevels(_ body: Data, deviceUID: String) -> MeterFrame? {
@@ -233,7 +238,7 @@ enum GlueProtocol {
         }
         guard inputMeterTriples.allSatisfy(has) else { return nil }
         let outputs = outputMeterTriples.flatMap { $0 }.allSatisfy(has)
-            ? outputMeterTriples.map { pair in pair.map(level).max() ?? -.infinity }
+            ? outputMeterTriples.map { pair in StereoLevel(left: level(pair[0]), right: level(pair[1])) }
             : []
         return MeterFrame(inputs: inputMeterTriples.map(level), outputs: outputs)
     }

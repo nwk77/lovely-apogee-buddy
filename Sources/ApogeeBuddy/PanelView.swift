@@ -221,7 +221,6 @@ private struct OutputRow: View {
                 meterIndex: meterIndex,
                 gainDB: gainDB,
                 range: range,
-                muted: muted,
                 isEnabled: canSetGain,
                 accessibilityLabel: "\(label) level",
                 onGain: onGain
@@ -241,18 +240,15 @@ private struct LevelSlider: View {
     let meterIndex: Int?
     let gainDB: Double
     let range: ClosedRange<Double>
-    let muted: Bool
     let isEnabled: Bool
     let accessibilityLabel: String
     let onGain: (Double) -> Void
 
-    /// Actual output level: signal plus gain, never above the gain itself; hidden when muted.
-    private var outputLevel: Double? {
+    /// Pre-fader stereo signal on the same -60…0 dBFS scale as the input meters, so it ignores gain and mute.
+    private var outputLevel: (left: CGFloat, right: CGFloat)? {
         let outputs = levels.snapshot.outputs
-        guard let index = meterIndex, index < outputs.count, !muted else { return nil }
-        let signal = outputs[index]
-        guard signal > MeterModel.outputFloorDB else { return nil }
-        return min(Double(signal) + gainDB, gainDB)
+        guard let index = meterIndex, index < outputs.count else { return nil }
+        return (MeterBar.fraction(outputs[index].left), MeterBar.fraction(outputs[index].right))
     }
 
     var body: some View {

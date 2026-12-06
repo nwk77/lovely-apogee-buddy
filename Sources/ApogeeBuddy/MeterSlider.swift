@@ -1,13 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// A native small NSSlider whose track also shows a live level, drawn between the system track and the knob.
+/// A native small NSSlider whose track also shows a live stereo level (two thin bars, left over right),
+/// drawn between the system track and the knob.
 struct MeterSlider: NSViewRepresentable {
     var value: Double
     var range: ClosedRange<Double>
     var isEnabled: Bool
-    /// Level to show inside the track, in the same units as `value` (dB); nil hides it.
-    var meter: Double?
+    /// Left/right level as 0…1 fractions of the track width, independent of `value`; nil hides it.
+    var meter: (left: CGFloat, right: CGFloat)?
     var accessibilityLabel: String
     var onChange: (Double) -> Void
 
@@ -34,21 +35,17 @@ struct MeterSlider: NSViewRepresentable {
         if !context.coordinator.isTracking, slider.doubleValue != value { slider.doubleValue = value }
 
         guard let cell = slider.cell as? MeterSliderCell else { return }
-        let span = range.upperBound - range.lowerBound
-        let fraction = meter.flatMap { level -> CGFloat? in
-            guard span > 0, isEnabled else { return nil }
-            let f = CGFloat((level - range.lowerBound) / span)
-            return f > 0.002 ? min(f, 1) : nil
-        }
+        let shown = isEnabled ? meter : nil
         // Skip sub-pixel changes so an idle signal doesn't trigger redraws.
+        func differs(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) > 0.002 }
         let changed: Bool
-        switch (cell.meterFraction, fraction) {
+        switch (cell.meter, shown) {
         case (nil, nil): changed = false
-        case let (old?, new?): changed = abs(old - new) > 0.002
+        case let (old?, new?): changed = differs(old.left, new.left) || differs(old.right, new.right)
         default: changed = true
         }
         if changed {
-            cell.meterFraction = fraction
+            cell.meter = shown
             slider.needsDisplay = true
         }
     }
@@ -69,35 +66,42 @@ struct MeterSlider: NSViewRepresentable {
 }
 
 final class MeterSliderCell: NSSliderCell {
-    /// 0…1 position of the level along the knob's travel; nil hides it.
-    var meterFraction: CGFloat?
+    /// Left/right level as 0…1 fractions of the track; nil hides the meter.
+    var meter: (left: CGFloat, right: CGFloat)?
 
-    /// dB positions of the colour changes on a -64…0 dB track.
+    /// Colour changes at -18 and -6 dBFS on a -60…0 dBFS scale, matching the input meters.
     private static let gradient = NSGradient(
         colorsAndLocations:
             (NSColor.systemGreen, 0),
-            (NSColor.systemGreen, (64 - 18) / 64),
-            (NSColor.systemYellow, (64 - 6) / 64),
+            (NSColor.systemGreen, 42.0 / 60),
+            (NSColor.systemYellow, 54.0 / 60),
             (NSColor.systemRed, 1)
     )!
 
+    /// Total meter height is 2 × 3 + 3 = 9 pt. It is centred on the system track,
+    /// so the gap between the channels lets the blue value fill show through.
+    private static let channelHeight: CGFloat = 3
+    private static let channelGap: CGFloat = 3
+
     override func drawBar(inside rect: NSRect, flipped: Bool) {
         super.drawBar(inside: rect, flipped: flipped)
-        guard let fraction = meterFraction, let controlView else { return }
+        guard let meter else { return }
 
-        // The knob centre travels between these points; the level uses the same scale so it lines up with the value.
-        let bounds = controlView.bounds
-        let travelStart = bounds.minX + knobThickness / 2
-        let travelEnd = bounds.maxX - knobThickness / 2
-        let levelX = travelStart + fraction * (travelEnd - travelStart)
-        let full = NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
-        let level = NSRect(x: rect.minX, y: rect.minY, width: max(levelX - rect.minX, 0), height: rect.height)
-        guard level.width > 0 else { return }
+        // Left channel on top, right below.
+        let height = Self.channelHeight, gap = Self.channelGap
+        let topY = flipped ? rect.midY - gap / 2 - height : rect.midY + gap / 2
+        let bottomY = flipped ? rect.midY + gap / 2 : rect.midY - gap / 2 - height
+
+        let clip = NSBezierPath()
+        for (fraction, y) in [(meter.left, topY), (meter.right, bottomY)] where fraction > 0 {
+            let bar = NSRect(x: rect.minX, y: y, width: max(rect.width * min(fraction, 1), height), height: height)
+            clip.append(NSBezierPath(roundedRect: bar, xRadius: height / 2, yRadius: height / 2))
+        }
+        guard !clip.isEmpty else { return }
 
         NSGraphicsContext.saveGraphicsState()
-        let radius = rect.height / 2
-        NSBezierPath(roundedRect: level, xRadius: radius, yRadius: radius).addClip()
-        Self.gradient.draw(in: full, angle: 0)
+        clip.addClip()
+        Self.gradient.draw(in: rect.insetBy(dx: 0, dy: -Self.channelHeight * 2), angle: 0)
         NSGraphicsContext.restoreGraphicsState()
     }
 }

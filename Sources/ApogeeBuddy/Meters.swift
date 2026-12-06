@@ -98,8 +98,8 @@ struct MeterReading: Equatable {
 final class MeterLevels: ObservableObject {
     struct Snapshot: Equatable {
         var inputs: [MeterReading] = []
-        /// Main, HP signal levels in dBFS with meter ballistics, pre-fader; empty when unavailable (Glue only).
-        var outputs: [Float] = []
+        /// Main, HP left/right levels in dBFS with meter ballistics, pre-fader; empty when unavailable (Glue only).
+        var outputs: [GlueProtocol.StereoLevel] = []
     }
 
     @Published fileprivate(set) var snapshot = Snapshot()
@@ -112,8 +112,6 @@ final class MeterModel: ObservableObject {
     enum Source { case none, glue, tap }
 
     nonisolated static let floorDB: Float = -60
-    /// Output meters are drawn post-fader on the -64…0 dB slider, so they need headroom below the input floor.
-    nonisolated static let outputFloorDB: Float = -120
     private static let fallRateDBPerSecond: Float = 24
     private static let holdSeconds: TimeInterval = 1.5
     private static let clipSeconds: TimeInterval = 2
@@ -121,7 +119,7 @@ final class MeterModel: ObservableObject {
 
     let levels = MeterLevels()
     private var channels: [MeterReading] = []
-    private var outputs: [Float] = []
+    private var outputs: [GlueProtocol.StereoLevel] = []
     @Published private(set) var access: Access = .unknown
     @Published private(set) var failed = false
     @Published private(set) var source: Source = .none
@@ -259,13 +257,16 @@ final class MeterModel: ObservableObject {
     }
 
     private func tickOutputs(dt: Float) {
-        let floor = Self.outputFloorDB
-        let next = glueFrame.outputs.enumerated().map { index, raw -> Float in
+        let floor = Self.floorDB
+        let fall = Self.fallRateDBPerSecond * dt
+        func smoothed(_ raw: Float, _ previous: Float) -> Float {
             let db = raw.isNaN ? floor : min(max(raw, floor), 0)
-            let previous = index < outputs.count ? outputs[index] : floor
-            return max(db, previous - Self.fallRateDBPerSecond * dt)
+            return max(db, previous - fall)
         }
-        outputs = next
+        outputs = glueFrame.outputs.enumerated().map { index, raw in
+            let previous = index < outputs.count ? outputs[index] : GlueProtocol.StereoLevel(left: floor, right: floor)
+            return GlueProtocol.StereoLevel(left: smoothed(raw.left, previous.left), right: smoothed(raw.right, previous.right))
+        }
     }
 
     private static func currentAccess() -> Access {
