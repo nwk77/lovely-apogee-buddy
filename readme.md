@@ -10,6 +10,7 @@ A lightweight macOS menu bar utility for the Apogee Duet 3. Click the menu bar i
 
 - **Main output (speakers)**: gain knob (whole dB, shown on the knob) + mute, kept in sync with hardware/system changes via public Core Audio APIs.
 - **Headphone (HP) output**: independent gain knob + mute, via Apogee's local `ApogeeGlue` service (see below).
+- **Meters after a reboot**: a freshly started ApogeeGlue sends no meter data until Apogee Control 2 has registered with it. If none arrives shortly after the panel opens, Apogee Buddy registers briefly in the same way (as `Apogee Control 2`, then disconnects) so the meters work without opening Control 2 first. The stream then stays on until Glue restarts.
 - **Output level meters**: Main and HP show a live pre-fader stereo level (left over right, independent of volume and mute) as two bars next to the knob. Needs ApogeeGlue; hidden otherwise.
 - **Input level meters**: IN 1 / IN 2 peak meters with peak hold and clip indicators. Levels come from ApogeeGlue, so macOS shows no microphone indicator. Without Glue they fall back to reading the input stream, which does show the indicator and asks for microphone permission.
 - **Knob highlight**: the channel the hardware knob is adjusting (Main / HP / IN 1 / IN 2) is shown in the accent colour. The Duet 3 does not report the knob selection, so this is inferred from gain changes and appears once the knob is turned. Needs ApogeeGlue.

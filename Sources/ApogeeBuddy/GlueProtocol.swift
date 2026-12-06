@@ -88,6 +88,13 @@ enum GlueProtocol {
         return frame(message(.setProperty, body: body))
     }
 
+    static func setPropertyFrame(path: String, string value: String) -> Data {
+        var body = Data([ValueTag.string.rawValue])
+        body.append(contentsOf: withUnsafeBytes(of: propertyIndex(path).littleEndian, Array.init))
+        body.append(contentsOf: Array(value.utf8) + [0])
+        return frame(message(.setProperty, body: body))
+    }
+
     /// Properties are addressed by juce::String::hashCode() of their path, e.g. "/dev/<uid>/hwout/hwout1/gain".
     static func propertyIndex(_ path: String) -> UInt32 {
         var hash: UInt32 = 0
@@ -184,9 +191,98 @@ enum GlueProtocol {
         case .int32 where raw.count >= 4:
             let bits = raw.prefix(4).enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * $1.offset) }
             return (index, .int(Int64(Int32(bitPattern: bits))))
+        case .string:
+            return (index, .string(String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)))
         default:
             return (index, .other)
         }
+    }
+
+    // MARK: Meter wake-up
+
+    /// ApogeeGlue only starts streaming meter data once Apogee Control 2 has registered under `/Apps` and selected
+    /// the device (observed: a freshly started Glue, e.g. after a reboot, sends no meters until then; once
+    /// started the stream stays on until Glue restarts, even after Control 2 quits). Glue matches the app by name,
+    /// so this registers a minimal "Apogee Control 2" subtree; it disappears when the connection closes.
+    static let controlAppName = "Apogee Control 2"
+
+    static func controlRegistrationFrames(deviceUID: String, pid: Int32) -> [Data] {
+        let path = "/Apps/\(controlAppName)"
+        let app = Node(type: controlAppName, properties: [
+            "pid": .int(Int64(pid)),
+            "version": .int(70967),
+            "treeVersion": .int(2),
+            "shouldQuit": .bool(false),
+            "appFilePath": .string("/Applications/\(controlAppName).app"),
+            "selectedDevice": .string(""),
+            "selectedMixer": .string("0"),
+            "showMixer": .bool(true),
+            "hostIsControl": .bool(true),
+            "numberOfVisibleChannels": .int(0),
+            "forceCrash": .bool(false),
+        ], children: [])
+        var body = Data(Array(path.utf8) + [0])
+        body.append(zlibStored(encode(app)))
+        return [
+            frame(message(.setTree, body: body, transmit: true)),
+            setPropertyFrame(path: "\(path)/selectedDevice", string: deviceUID),
+        ]
+    }
+
+    // MARK: ValueTree encoding (inverse of `tree(fromZlib:)`)
+
+    static func encode(_ node: Node) -> Data {
+        var out = Data(Array(node.type.utf8) + [0])
+        out.append(compressedInt(node.properties.count))
+        for (name, value) in node.properties.sorted(by: { $0.key < $1.key }) {
+            out.append(contentsOf: Array(name.utf8) + [0])
+            let encoded = variant(value)
+            out.append(compressedInt(encoded.count))
+            out.append(encoded)
+        }
+        out.append(compressedInt(node.children.count))
+        for child in node.children { out.append(encode(child)) }
+        return out
+    }
+
+    private static func compressedInt(_ n: Int) -> Data {
+        guard n > 0 else { return Data([0]) }
+        var bytes: [UInt8] = []
+        var rest = n
+        while rest > 0 { bytes.append(UInt8(rest & 0xFF)); rest >>= 8 }
+        return Data([UInt8(bytes.count)] + bytes)
+    }
+
+    private static func variant(_ value: Value) -> Data {
+        func le<T: FixedWidthInteger>(_ v: T) -> [UInt8] { withUnsafeBytes(of: v.littleEndian, Array.init) }
+        switch value {
+        case .int(let i): return Data([ValueTag.int32.rawValue] + le(Int32(truncatingIfNeeded: i)))
+        case .bool(let b): return Data([b ? 2 : 3])
+        case .double(let d): return Data([ValueTag.double.rawValue] + le(d.bitPattern))
+        case .string(let s): return Data([ValueTag.string.rawValue] + Array(s.utf8) + [0])
+        case .other: return Data()
+        }
+    }
+
+    static func zlibForTesting(_ node: Node) -> Data { zlibStored(encode(node)) }
+
+    /// A valid zlib stream made of uncompressed ("stored") deflate blocks; plenty for the small trees sent here.
+    private static func zlibStored(_ data: Data) -> Data {
+        var out = Data([0x78, 0x01])
+        let bytes = [UInt8](data)
+        var offset = 0
+        repeat {
+            let count = min(bytes.count - offset, 0xFFFF)
+            let isLast = offset + count >= bytes.count
+            out.append(isLast ? 1 : 0)
+            out.append(contentsOf: [UInt8(count & 0xFF), UInt8(count >> 8), UInt8(~count & 0xFF), UInt8((~count >> 8) & 0xFF)])
+            out.append(contentsOf: bytes[offset..<(offset + count)])
+            offset += count
+        } while offset < bytes.count
+        var a: UInt32 = 1, b: UInt32 = 0
+        for byte in bytes { a = (a + UInt32(byte)) % 65521; b = (b + a) % 65521 }
+        out.append(contentsOf: [UInt8(b >> 8), UInt8(b & 0xFF), UInt8(a >> 8), UInt8(a & 0xFF)])
+        return out
     }
 
     // MARK: Input analog level

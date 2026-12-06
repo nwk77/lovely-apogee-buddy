@@ -41,6 +41,13 @@ final class GlueClient: ObservableObject {
     private var muteIndex: UInt32 = 0
     private var inputKindChannels: [UInt32: Int] = [:]
     private var knobIndices: [UInt32: KnobTarget] = [:]
+    private var meterSeen = false
+    private var wakeAttempted = false
+    private var meterCheckWork: DispatchWorkItem?
+    /// How long a ready connection may stay without meter data before we wake the stream up.
+    private static let meterCheckDelay: TimeInterval = 1.5
+    /// Time to let Glue process the registration before reconnecting (which removes the registration).
+    private static let wakeSettleDelay: TimeInterval = 1.0
     private var localChangeUntil: [KnobTarget: Date] = [:]
     private static let localChangeQuietPeriod: TimeInterval = 1
     private static let analogInputCount = 2
@@ -53,6 +60,8 @@ final class GlueClient: ObservableObject {
         isActive = active
         if active {
             portIndex = 0
+            meterSeen = false
+            wakeAttempted = false
             connect()
         } else {
             disconnect()
@@ -166,6 +175,8 @@ final class GlueClient: ObservableObject {
     private func disconnect() {
         retryWork?.cancel()
         retryWork = nil
+        meterCheckWork?.cancel()
+        meterCheckWork = nil
         connection?.stateUpdateHandler = nil
         connection?.cancel()
         connection = nil
@@ -213,6 +224,7 @@ final class GlueClient: ObservableObject {
             headphone = state
         case .meters:
             if let uid = deviceUID, let levels = GlueProtocol.meterLevels(message.body, deviceUID: uid) {
+                meterSeen = true
                 onMeterLevels?(levels)
             }
         case .setTree:
@@ -270,5 +282,37 @@ final class GlueClient: ObservableObject {
             }
         }
         status = .ready
+        scheduleMeterCheck(apps: root.child("Apps"))
+    }
+
+    // MARK: Meter wake-up
+
+    /// A freshly started ApogeeGlue (e.g. after a reboot) streams no meter data until Control 2 has registered.
+    /// If none arrives shortly after connecting and no real Control 2 is around, register once the way Control 2
+    /// does, then reconnect so the temporary registration disappears. The stream then stays on.
+    private func scheduleMeterCheck(apps: GlueProtocol.Node?) {
+        guard !meterSeen, !wakeAttempted, meterCheckWork == nil else { return }
+        guard apps?.child(GlueProtocol.controlAppName) == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.wakeMeterStream() }
+        }
+        meterCheckWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.meterCheckDelay, execute: work)
+    }
+
+    private func wakeMeterStream() {
+        meterCheckWork = nil
+        guard isActive, status == .ready, !meterSeen, !wakeAttempted, let uid = deviceUID else { return }
+        wakeAttempted = true
+        for frame in GlueProtocol.controlRegistrationFrames(deviceUID: uid, pid: ProcessInfo.processInfo.processIdentifier) {
+            send(frame)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.wakeSettleDelay) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isActive else { return }
+                self.portIndex = 0
+                self.connect()
+            }
+        }
     }
 }

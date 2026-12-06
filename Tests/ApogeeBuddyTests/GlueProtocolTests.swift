@@ -111,3 +111,45 @@ struct InputKindTests {
         #expect(GlueProtocol.InputKind(analogRefLevel: 9) == .unknown)
     }
 }
+
+struct GlueWakeUpTests {
+    @Test func encodedTreeRoundTrips() throws {
+        let node = GlueProtocol.Node(type: "App", properties: [
+            "pid": .int(4955), "flag": .bool(true), "off": .bool(false), "name": .string("Duet 3"), "gain": .double(-12.5),
+        ], children: [GlueProtocol.Node(type: "child", properties: ["x": .string("")], children: [])])
+        let decoded = try #require(GlueProtocol.tree(fromZlib: Data(zlibOf(node))))
+        #expect(decoded.type == "App")
+        #expect(decoded.properties["pid"]?.double == 4955)
+        #expect(decoded.properties["flag"]?.bool == true)
+        #expect(decoded.properties["off"]?.bool == false)
+        #expect(decoded.properties["name"]?.string == "Duet 3")
+        #expect(decoded.properties["gain"]?.double == -12.5)
+        #expect(decoded.child("child")?.properties["x"]?.string == "")
+    }
+
+    @Test func registrationFramesRegisterControlAndSelectTheDevice() throws {
+        var reader = GlueProtocol.FrameReader()
+        let frames = GlueProtocol.controlRegistrationFrames(deviceUID: "duetX", pid: 123)
+        var messages: [GlueProtocol.Message] = []
+        for frame in frames {
+            let parsed = reader.append(frame)
+            messages += try #require(parsed)
+        }
+        #expect(messages.map(\.type) == [GlueProtocol.MessageType.setTree.rawValue, GlueProtocol.MessageType.setProperty.rawValue])
+
+        let path = "/Apps/Apogee Control 2"
+        let setTree = messages[0].body
+        #expect(setTree.prefix(path.utf8.count + 1) == Data(Array(path.utf8) + [0]))
+        let app = try #require(GlueProtocol.tree(fromZlib: setTree.dropFirst(path.utf8.count + 1)))
+        #expect(app.properties["hostIsControl"]?.bool == true)
+        #expect(app.properties["pid"]?.double == 123)
+
+        let update = try #require(GlueProtocol.propertyUpdate(messages[1].body))
+        #expect(update.index == GlueProtocol.propertyIndex("\(path)/selectedDevice"))
+        #expect(update.value.string == "duetX")
+    }
+
+    private func zlibOf(_ node: GlueProtocol.Node) -> [UInt8] {
+        [UInt8](GlueProtocol.zlibForTesting(node))
+    }
+}
