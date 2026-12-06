@@ -192,19 +192,33 @@ enum GlueProtocol {
     // MARK: Meters
 
     /// Meter messages are `<device uid>\0` followed by little-endian Float32 triples `[0, a, b]` (dB; -inf = silence).
-    /// Triples 4 and 5 carry the analog inputs IN 1 and IN 2 (observed on a Duet 3; IN 2 mapping inferred).
+    /// Observed on a Duet 3: triples 4/5 are IN 1/IN 2; 8/9 and 10/11 are the L/R signals feeding the speaker
+    /// (hwout0) and headphone (hwout1) outputs. Output meters are pre-fader: unaffected by output gain or mute.
     static let inputMeterTriples = [4, 5]
+    static let outputMeterTriples = [[8, 9], [10, 11]]
 
-    static func inputMeterLevels(_ body: Data, deviceUID: String) -> [Float]? {
+    struct MeterFrame: Equatable {
+        /// IN 1, IN 2 in dBFS.
+        var inputs: [Float]
+        /// Main, HP in dBFS (louder of L/R), pre-fader; empty if the message is too short.
+        var outputs: [Float]
+    }
+
+    static func meterLevels(_ body: Data, deviceUID: String) -> MeterFrame? {
         let bytes = [UInt8](body)
         guard let end = bytes.firstIndex(of: 0), String(decoding: bytes[..<end], as: UTF8.self) == deviceUID else { return nil }
         let floatCount = (bytes.count - end - 1) / 4
-        guard floatCount >= (inputMeterTriples.max() ?? 0) * 3 + 2 else { return nil }
-        return inputMeterTriples.map { triple in
+        func has(_ triple: Int) -> Bool { floatCount >= triple * 3 + 2 }
+        func level(_ triple: Int) -> Float {
             let offset = end + 1 + (triple * 3 + 1) * 4
             let bits = (0..<4).reduce(UInt32(0)) { $0 | UInt32(bytes[offset + $1]) << (8 * $1) }
             return Float(bitPattern: bits)
         }
+        guard inputMeterTriples.allSatisfy(has) else { return nil }
+        let outputs = outputMeterTriples.flatMap { $0 }.allSatisfy(has)
+            ? outputMeterTriples.map { pair in pair.map(level).max() ?? -.infinity }
+            : []
+        return MeterFrame(inputs: inputMeterTriples.map(level), outputs: outputs)
     }
 
     // MARK: JUCE ValueTree (binary + zlib)

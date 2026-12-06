@@ -92,6 +92,19 @@ struct MeterReading: Equatable {
     var clipped = false
 }
 
+/// High-frequency meter values, kept separate from `MeterModel` so only the meter views
+/// re-render on each tick instead of the whole panel.
+@MainActor
+final class MeterLevels: ObservableObject {
+    struct Snapshot: Equatable {
+        var inputs: [MeterReading] = []
+        /// Main, HP signal levels in dBFS with meter ballistics, pre-fader; empty when unavailable (Glue only).
+        var outputs: [Float] = []
+    }
+
+    @Published fileprivate(set) var snapshot = Snapshot()
+}
+
 @MainActor
 final class MeterModel: ObservableObject {
     enum Access { case unknown, granted, denied }
@@ -99,12 +112,16 @@ final class MeterModel: ObservableObject {
     enum Source { case none, glue, tap }
 
     nonisolated static let floorDB: Float = -60
+    /// Output meters are drawn post-fader on the -64…0 dB slider, so they need headroom below the input floor.
+    nonisolated static let outputFloorDB: Float = -120
     private static let fallRateDBPerSecond: Float = 24
     private static let holdSeconds: TimeInterval = 1.5
     private static let clipSeconds: TimeInterval = 2
     private static let clipDB: Float = -0.1
 
-    @Published private(set) var channels: [MeterReading] = []
+    let levels = MeterLevels()
+    private var channels: [MeterReading] = []
+    private var outputs: [Float] = []
     @Published private(set) var access: Access = .unknown
     @Published private(set) var failed = false
     @Published private(set) var source: Source = .none
@@ -117,7 +134,7 @@ final class MeterModel: ObservableObject {
     private var device: AudioObjectID?
     private var visible = false
     private var glueStatus: GlueClient.Status = .idle
-    private var glueLevels: [Float] = []
+    private var glueFrame = GlueProtocol.MeterFrame(inputs: [], outputs: [])
 
     init() {
         access = Self.currentAccess()
@@ -135,8 +152,8 @@ final class MeterModel: ObservableObject {
         if changed { reconfigure() }
     }
 
-    func ingestGlue(_ levelsDB: [Float]) {
-        glueLevels = levelsDB
+    func ingestGlue(_ frame: GlueProtocol.MeterFrame) {
+        glueFrame = frame
     }
 
     private func reconfigure() {
@@ -189,8 +206,15 @@ final class MeterModel: ObservableObject {
         timer = nil
         tap.stop()
         source = .none
-        glueLevels = []
+        glueFrame = GlueProtocol.MeterFrame(inputs: [], outputs: [])
         channels = channels.map { _ in MeterReading() }
+        outputs = []
+        publish()
+    }
+
+    private func publish() {
+        let next = MeterLevels.Snapshot(inputs: channels, outputs: outputs)
+        if next != levels.snapshot { levels.snapshot = next }
     }
 
     private func resize(to count: Int) {
@@ -198,6 +222,7 @@ final class MeterModel: ObservableObject {
         channels = Array(repeating: MeterReading(), count: count)
         holdUntil = Array(repeating: .distantPast, count: count)
         clipUntil = Array(repeating: .distantPast, count: count)
+        publish()
     }
 
     private func tick() {
@@ -210,7 +235,7 @@ final class MeterModel: ObservableObject {
             let db: Float
             let clipping: Bool
             if source == .glue {
-                let raw = i < glueLevels.count ? glueLevels[i] : -.infinity
+                let raw = i < glueFrame.inputs.count ? glueFrame.inputs[i] : -.infinity
                 db = raw.isNaN ? Self.floorDB : min(max(raw, Self.floorDB), 0)
                 clipping = raw >= Self.clipDB
             } else {
@@ -228,7 +253,19 @@ final class MeterModel: ObservableObject {
             reading.clipped = now < clipUntil[i]
             next[i] = reading
         }
-        if next != channels { channels = next }
+        channels = next
+        if source == .glue { tickOutputs(dt: dt) }
+        publish()
+    }
+
+    private func tickOutputs(dt: Float) {
+        let floor = Self.outputFloorDB
+        let next = glueFrame.outputs.enumerated().map { index, raw -> Float in
+            let db = raw.isNaN ? floor : min(max(raw, floor), 0)
+            let previous = index < outputs.count ? outputs[index] : floor
+            return max(db, previous - Self.fallRateDBPerSecond * dt)
+        }
+        outputs = next
     }
 
     private static func currentAccess() -> Access {

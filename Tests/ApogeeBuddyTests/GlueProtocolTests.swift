@@ -77,17 +77,24 @@ struct GlueMeterTests {
         return data
     }
 
-    @Test func extractsInputLevelsFromTriples() {
+    @Test func extractsInputAndOutputLevels() {
         var triples = [[Float]](repeating: [0, -.infinity, -.infinity], count: 14)
         triples[4] = [0, -34.2, -34.2]
         triples[5] = [0, -84.3, -84.3]
-        let levels = GlueProtocol.inputMeterLevels(body(uid: "duetX", triples: triples), deviceUID: "duetX")
-        #expect(levels == [-34.2, -84.3])
+        triples[8] = [0, -12, -12]
+        triples[9] = [0, -9, -9]
+        triples[10] = [0, -20, -20]
+        let frame = GlueProtocol.meterLevels(body(uid: "duetX", triples: triples), deviceUID: "duetX")
+        #expect(frame?.inputs == [-34.2, -84.3])
+        #expect(frame?.outputs == [-9, -20])
     }
 
     @Test func ignoresOtherDevicesAndShortMessages() {
         let triples = [[Float]](repeating: [0, -20, -20], count: 14)
-        #expect(GlueProtocol.inputMeterLevels(body(uid: "other", triples: triples), deviceUID: "duetX") == nil)
-        #expect(GlueProtocol.inputMeterLevels(body(uid: "duetX", triples: Array(triples.prefix(3))), deviceUID: "duetX") == nil)
+        #expect(GlueProtocol.meterLevels(body(uid: "other", triples: triples), deviceUID: "duetX") == nil)
+        #expect(GlueProtocol.meterLevels(body(uid: "duetX", triples: Array(triples.prefix(3))), deviceUID: "duetX") == nil)
+        let inputsOnly = GlueProtocol.meterLevels(body(uid: "duetX", triples: Array(triples.prefix(6))), deviceUID: "duetX")
+        #expect(inputsOnly?.inputs.count == 2)
+        #expect(inputsOnly?.outputs.isEmpty == true)
     }
 }

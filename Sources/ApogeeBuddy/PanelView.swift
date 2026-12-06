@@ -80,6 +80,8 @@ struct PanelView: View {
                 icon: "hifispeaker",
                 gainDB: Double(duet.volumeDB),
                 range: Double(duet.volumeRangeDB.lowerBound)...Double(duet.volumeRangeDB.upperBound),
+                levels: meters.levels,
+                meterIndex: 0,
                 muted: duet.isMuted,
                 canMute: duet.canMute,
                 canSetGain: duet.canSetVolume,
@@ -92,6 +94,8 @@ struct PanelView: View {
                     icon: "headphones",
                     gainDB: hp.gainDB,
                     range: GlueClient.gainRange,
+                    levels: meters.levels,
+                    meterIndex: 1,
                     muted: hp.muted,
                     canMute: true,
                     canSetGain: true,
@@ -101,7 +105,7 @@ struct PanelView: View {
             } else {
                 OutputRow(
                     label: "HP", icon: "headphones", gainDB: GlueClient.gainRange.lowerBound,
-                    range: GlueClient.gainRange, muted: false, canMute: false, canSetGain: false,
+                    range: GlueClient.gainRange, levels: meters.levels, meterIndex: nil, muted: false, canMute: false, canSetGain: false,
                     onMute: {}, onGain: { _ in }
                 )
                 .help(glue.status == .unavailable
@@ -133,9 +137,7 @@ struct PanelView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(Array(meters.channels.enumerated()), id: \.offset) { index, reading in
-                    MeterRow(label: "IN \(index + 1)", reading: reading)
-                }
+                InputMeters(levels: meters.levels)
                 MeterScale()
             }
         }
@@ -177,6 +179,9 @@ private struct OutputRow: View {
     let icon: String
     let gainDB: Double
     let range: ClosedRange<Double>
+    let levels: MeterLevels
+    /// Index into `levels.snapshot.outputs`; nil shows no level.
+    let meterIndex: Int?
     let muted: Bool
     let canMute: Bool
     let canSetGain: Bool
@@ -200,16 +205,64 @@ private struct OutputRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 42, alignment: .leading)
 
-            // Quantised to whole dB in the setter; `step:` would draw tick marks on the slider.
-            Slider(value: Binding(get: { gainDB }, set: { let step = $0.rounded(); if step != gainDB { onGain(step) } }), in: range)
-                .controlSize(.small)
-                .disabled(!canSetGain)
-                .accessibilityLabel("\(label) level")
+            LevelSlider(
+                levels: levels,
+                meterIndex: meterIndex,
+                gainDB: gainDB,
+                range: range,
+                muted: muted,
+                isEnabled: canSetGain,
+                accessibilityLabel: "\(label) level",
+                onGain: onGain
+            )
 
             Text(!canSetGain ? "—" : muted ? "Muted" : "\(Int(gainDB.rounded())) dB")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 52, alignment: .trailing)
+        }
+    }
+}
+
+/// The only part of an output row that observes the meter stream, so a tick re-renders just the slider.
+private struct LevelSlider: View {
+    @ObservedObject var levels: MeterLevels
+    let meterIndex: Int?
+    let gainDB: Double
+    let range: ClosedRange<Double>
+    let muted: Bool
+    let isEnabled: Bool
+    let accessibilityLabel: String
+    let onGain: (Double) -> Void
+
+    /// Actual output level: signal plus gain, never above the gain itself; hidden when muted.
+    private var outputLevel: Double? {
+        let outputs = levels.snapshot.outputs
+        guard let index = meterIndex, index < outputs.count, !muted else { return nil }
+        let signal = outputs[index]
+        guard signal > MeterModel.outputFloorDB else { return nil }
+        return min(Double(signal) + gainDB, gainDB)
+    }
+
+    var body: some View {
+        // Quantised to whole dB here; `step:` would draw tick marks on the slider.
+        MeterSlider(
+            value: gainDB,
+            range: range,
+            isEnabled: isEnabled,
+            meter: outputLevel,
+            accessibilityLabel: accessibilityLabel,
+            onChange: { let step = $0.rounded(); if step != gainDB { onGain(step) } }
+        )
+    }
+}
+
+private struct InputMeters: View {
+    @ObservedObject var levels: MeterLevels
+
+    var body: some View {
+        ForEach(Array(levels.snapshot.inputs.enumerated()), id: \.offset) { index, reading in
+            MeterRow(label: "IN \(index + 1)", reading: reading)
         }
     }
 }
