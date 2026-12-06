@@ -20,6 +20,14 @@ final class GlueClient: ObservableObject {
     /// IN 1, IN 2 analog level setting (mic / instrument / line); empty until known.
     @Published private(set) var inputKinds: [GlueProtocol.InputKind] = []
 
+    /// The channel the hardware knob is assumed to be controlling.
+    enum KnobTarget: Hashable { case main, headphone, input(Int) }
+
+    /// Inferred, not read: Duet 3 doesn't report which channel the knob has selected, but turning it pushes
+    /// that channel's gain. nil until the knob is turned while connected, and reset when the connection closes
+    /// (the selection could change while we aren't listening).
+    @Published private(set) var knobTarget: KnobTarget?
+
     /// Called on the main actor with input and output peak levels (dBFS) as Glue streams them.
     var onMeterLevels: ((GlueProtocol.MeterFrame) -> Void)?
 
@@ -32,6 +40,9 @@ final class GlueClient: ObservableObject {
     private var gainIndex: UInt32 = 0
     private var muteIndex: UInt32 = 0
     private var inputKindChannels: [UInt32: Int] = [:]
+    private var knobIndices: [UInt32: KnobTarget] = [:]
+    private var localChangeUntil: [KnobTarget: Date] = [:]
+    private static let localChangeQuietPeriod: TimeInterval = 1
     private static let analogInputCount = 2
 
     private var gainPath: String? { deviceUID.map { "/dev/\($0)/hwout/hwout1/gain" } }
@@ -55,11 +66,22 @@ final class GlueClient: ObservableObject {
         guard clamped.isFinite else { return }
         state.gainDB = clamped
         headphone = state
+        noteLocalChange(.headphone)
         send(GlueProtocol.setPropertyFrame(path: path, double: clamped))
         if state.muted, let mutePath {
             headphone?.muted = false
             send(GlueProtocol.setPropertyFrame(path: mutePath, bool: false))
         }
+    }
+
+    /// Call when this app changes a channel's gain, so the echo isn't mistaken for the hardware knob.
+    func noteLocalChange(_ target: KnobTarget) {
+        localChangeUntil[target] = Date().addingTimeInterval(Self.localChangeQuietPeriod)
+    }
+
+    private func registerKnobActivity(_ target: KnobTarget) {
+        if let until = localChangeUntil[target], Date() < until { return }
+        if knobTarget != target { knobTarget = target }
     }
 
     func toggleHeadphoneMute() {
@@ -148,6 +170,8 @@ final class GlueClient: ObservableObject {
         connection?.cancel()
         connection = nil
         headphone = nil
+        knobTarget = nil
+        knobIndices = [:]
         // inputKinds is kept on purpose: it is the last known setting, shown immediately when the panel
         // reopens until fresh values arrive, so the icons don't flicker through a placeholder.
         deviceUID = nil
@@ -173,6 +197,7 @@ final class GlueClient: ObservableObject {
             if let root = GlueProtocol.tree(fromZlib: message.body) { load(root) }
         case .setProperty:
             guard deviceUID != nil, let update = GlueProtocol.propertyUpdate(message.body) else { return }
+            if let target = knobIndices[update.index] { registerKnobActivity(target) }
             if let channel = inputKindChannels[update.index], channel < inputKinds.count, let raw = update.value.double {
                 inputKinds[channel] = GlueProtocol.InputKind(analogRefLevel: Int(raw))
                 return
@@ -218,6 +243,7 @@ final class GlueClient: ObservableObject {
             return
         }
         deviceUID = duet.type
+        knobTarget = nil
         gainIndex = GlueProtocol.propertyIndex("/dev/\(duet.type)/hwout/hwout1/gain")
         muteIndex = GlueProtocol.propertyIndex("/dev/\(duet.type)/hwout/hwout1/mute")
         headphone = OutputState(gainDB: gain, muted: muted)
@@ -228,6 +254,20 @@ final class GlueClient: ObservableObject {
             inputKindChannels[GlueProtocol.propertyIndex("/dev/\(duet.type)/hwin/hwin\(channel)/analogRefLevel")] = channel
             guard let raw = inputs?.child("hwin\(channel)")?.properties["analogRefLevel"]?.double else { return .unknown }
             return GlueProtocol.InputKind(analogRefLevel: Int(raw))
+        }
+
+        // Gain properties the knob can change: Main, HP, and each input's mic/instrument preamp gain.
+        knobIndices = [
+            GlueProtocol.propertyIndex("/dev/\(duet.type)/hwout/hwout0/gain"): .main,
+            gainIndex: .headphone,
+        ]
+        for channel in 0..<Self.analogInputCount {
+            for settings in ["micSettings", "instSettings"] {
+                guard let node = inputs?.child("hwin\(channel)")?.child(settings) else { continue }
+                for model in node.children where model.properties["gain"] != nil {
+                    knobIndices[GlueProtocol.propertyIndex("/dev/\(duet.type)/hwin/hwin\(channel)/\(settings)/\(model.type)/gain")] = .input(channel)
+                }
+            }
         }
         status = .ready
     }

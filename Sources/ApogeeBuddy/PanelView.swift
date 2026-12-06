@@ -93,11 +93,12 @@ struct PanelView: View {
                 range: Double(duet.volumeRangeDB.lowerBound)...Double(duet.volumeRangeDB.upperBound),
                 levels: meters.levels,
                 meterIndex: 0,
+                isActive: glue.knobTarget == .main,
                 muted: duet.isMuted,
                 canMute: duet.canMute,
                 canSetGain: duet.canSetVolume,
                 onMute: duet.toggleMute,
-                onGain: { duet.setVolumeDB(Float($0)) }
+                onGain: { duet.setVolumeDB(Float($0)); glue.noteLocalChange(.main) }
             )
             if let hp = glue.headphone, glue.status == .ready {
                 OutputRow(
@@ -107,6 +108,7 @@ struct PanelView: View {
                     range: GlueClient.gainRange,
                     levels: meters.levels,
                     meterIndex: 1,
+                    isActive: glue.knobTarget == .headphone,
                     muted: hp.muted,
                     canMute: true,
                     canSetGain: true,
@@ -116,7 +118,7 @@ struct PanelView: View {
             } else {
                 OutputRow(
                     label: "HP", icon: "headphones", gainDB: GlueClient.gainRange.lowerBound,
-                    range: GlueClient.gainRange, levels: meters.levels, meterIndex: nil, muted: false, canMute: false, canSetGain: false,
+                    range: GlueClient.gainRange, levels: meters.levels, meterIndex: nil, isActive: false, muted: false, canMute: false, canSetGain: false,
                     onMute: {}, onGain: { _ in }
                 )
                 .help(glue.status == .unavailable
@@ -148,7 +150,12 @@ struct PanelView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                InputMeters(levels: meters.levels, kinds: glue.inputKinds, glueUnavailable: glue.status == .unavailable)
+                InputMeters(
+                    levels: meters.levels,
+                    kinds: glue.inputKinds,
+                    glueUnavailable: glue.status == .unavailable,
+                    activeInput: { if case .input(let channel) = glue.knobTarget { channel } else { nil } }()
+                )
                 MeterScale()
             }
         }
@@ -193,6 +200,8 @@ private struct OutputRow: View {
     let levels: MeterLevels
     /// Index into `levels.snapshot.outputs`; nil shows no level.
     let meterIndex: Int?
+    /// The hardware knob is (probably) controlling this channel.
+    let isActive: Bool
     let muted: Bool
     let canMute: Bool
     let canSetGain: Bool
@@ -204,7 +213,7 @@ private struct OutputRow: View {
             Button(action: onMute) {
                 Image(systemName: muted ? "speaker.slash.fill" : icon)
                     .frame(width: Layout.iconWidth)
-                    .foregroundStyle(muted ? Color.red : Color.primary)
+                    .foregroundStyle(muted ? Color.red : isActive ? Color.accentColor : Color.primary)
             }
             .buttonStyle(.borderless)
             .disabled(!canMute)
@@ -213,7 +222,7 @@ private struct OutputRow: View {
 
             Text(label)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
                 .frame(width: Layout.labelWidth, alignment: .leading)
 
             LevelSlider(
@@ -268,6 +277,7 @@ private struct InputMeters: View {
     @ObservedObject var levels: MeterLevels
     let kinds: [GlueProtocol.InputKind]
     let glueUnavailable: Bool
+    let activeInput: Int?
 
     /// nil = not known yet: leave the icon blank rather than guess, so it never flips from a wrong icon.
     /// Without Apogee's service the setting can't be read at all, so fall back to the mic icon.
@@ -278,7 +288,7 @@ private struct InputMeters: View {
 
     var body: some View {
         ForEach(Array(levels.snapshot.inputs.enumerated()), id: \.offset) { index, reading in
-            MeterRow(label: "IN \(index + 1)", kind: kind(at: index), reading: reading)
+            MeterRow(label: "IN \(index + 1)", kind: kind(at: index), isActive: activeInput == index, reading: reading)
         }
     }
 }
@@ -297,6 +307,9 @@ private struct SectionLabel: View {
 /// All three use template images from the app bundle, with an SF Symbol as fallback.
 private struct InputIcon: View {
     let kind: GlueProtocol.InputKind?
+    var isActive = false
+
+    private var tint: Color { isActive ? .accentColor : .primary }
 
     var body: some View {
         switch kind {
@@ -312,9 +325,10 @@ private struct InputIcon: View {
         if let image = NSImage(named: resource) {
             Image(nsImage: image)
                 .renderingMode(.template)
-                .foregroundStyle(.primary)
+                .foregroundStyle(tint)
         } else {
             Image(systemName: fallback)
+                .foregroundStyle(tint)
         }
     }
 }
@@ -322,15 +336,16 @@ private struct InputIcon: View {
 private struct MeterRow: View {
     let label: String
     let kind: GlueProtocol.InputKind?
+    let isActive: Bool
     let reading: MeterReading
 
     var body: some View {
         HStack(spacing: Layout.spacing) {
             // Fixed height so a taller glyph (the guitar) can't change the row spacing.
-            InputIcon(kind: kind).frame(width: Layout.iconWidth, height: Layout.iconWidth)
+            InputIcon(kind: kind, isActive: isActive).frame(width: Layout.iconWidth, height: Layout.iconWidth)
             Text(label)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
                 .frame(width: Layout.labelWidth, alignment: .leading)
             MeterBar(reading: reading)
                 .frame(height: 8)
