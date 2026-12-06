@@ -1,13 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Column geometry shared by the output and input rows so icons, labels, tracks and values line up.
+/// Column geometry shared by the output and input rows so icons, labels, meters and knobs line up.
 private enum Layout {
     static let panelWidth: CGFloat = 260
     static let panelPadding: CGFloat = 12
     static let iconWidth: CGFloat = 16
     static let labelWidth: CGFloat = 30
-    static let valueWidth: CGFloat = 42
+    static let knobSize: CGFloat = 30
     static let spacing: CGFloat = 6
 }
 
@@ -225,51 +225,39 @@ private struct OutputRow: View {
                 .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
                 .frame(width: Layout.labelWidth, alignment: .leading)
 
-            LevelSlider(
-                levels: levels,
-                meterIndex: meterIndex,
-                gainDB: gainDB,
+            OutputMeters(levels: levels, meterIndex: meterIndex)
+
+            GainKnob(
+                value: gainDB,
                 range: range,
                 isEnabled: canSetGain,
+                muted: muted,
                 accessibilityLabel: "\(label) level",
-                onGain: onGain
+                onChange: onGain
             )
-
-            Text(!canSetGain ? "—" : muted ? "Muted" : "\(Int(gainDB.rounded())) dB")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: Layout.valueWidth, alignment: .trailing)
+            .frame(width: Layout.knobSize, height: Layout.knobSize)
         }
     }
 }
 
-/// The only part of an output row that observes the meter stream, so a tick re-renders just the slider.
-private struct LevelSlider: View {
+/// Pre-fader stereo level (left over right) on the same -60…0 dBFS scale as the input meters, so it ignores
+/// gain and mute. The only part of an output row that observes the meter stream, so a tick re-renders just this.
+private struct OutputMeters: View {
     @ObservedObject var levels: MeterLevels
     let meterIndex: Int?
-    let gainDB: Double
-    let range: ClosedRange<Double>
-    let isEnabled: Bool
-    let accessibilityLabel: String
-    let onGain: (Double) -> Void
 
-    /// Pre-fader stereo signal on the same -60…0 dBFS scale as the input meters, so it ignores gain and mute.
-    private var outputLevel: (left: CGFloat, right: CGFloat)? {
-        let outputs = levels.snapshot.outputs
-        guard let index = meterIndex, index < outputs.count else { return nil }
-        return (MeterBar.fraction(outputs[index].left), MeterBar.fraction(outputs[index].right))
+    private func reading(_ db: Float?) -> MeterReading {
+        // hold at the floor hides the peak-hold marker; outputs show the level only.
+        MeterReading(level: db ?? MeterModel.floorDB, hold: MeterModel.floorDB, clipped: false)
     }
 
     var body: some View {
-        // Quantised to whole dB here; `step:` would draw tick marks on the slider.
-        MeterSlider(
-            value: gainDB,
-            range: range,
-            isEnabled: isEnabled,
-            meter: outputLevel,
-            accessibilityLabel: accessibilityLabel,
-            onChange: { let step = $0.rounded(); if step != gainDB { onGain(step) } }
-        )
+        let outputs = levels.snapshot.outputs
+        let level = meterIndex.flatMap { $0 < outputs.count ? outputs[$0] : nil }
+        VStack(spacing: 1) {
+            MeterBar(reading: reading(level?.left)).frame(height: 4)
+            MeterBar(reading: reading(level?.right)).frame(height: 4)
+        }
     }
 }
 
@@ -349,16 +337,12 @@ private struct MeterRow: View {
                 .frame(width: Layout.labelWidth, alignment: .leading)
             MeterBar(reading: reading)
                 .frame(height: 8)
-            // Sits under the number of the output rows' "-53 dB" readout; the hidden text takes the same space.
-            HStack(spacing: 0) {
-                Text("-53").hidden().overlay {
-                    Circle().fill(reading.clipped ? Color.red : Color.secondary.opacity(0.25)).frame(width: 8, height: 8)
-                }
-                Text(" dB").hidden()
-            }
-            .font(.caption.monospacedDigit())
-            .frame(width: Layout.valueWidth, alignment: .trailing)
-            .help("Clip")
+            // Centred in the same column as the output knobs.
+            Circle()
+                .fill(reading.clipped ? Color.red : Color.secondary.opacity(0.25))
+                .frame(width: 8, height: 8)
+                .frame(width: Layout.knobSize)
+                .help("Clip")
         }
     }
 }
@@ -415,7 +399,7 @@ private struct MeterScale: View {
                 }
             }
             .frame(height: 10)
-            Color.clear.frame(width: Layout.valueWidth, height: 1)
+            Color.clear.frame(width: Layout.knobSize, height: 1)
         }
     }
 }
