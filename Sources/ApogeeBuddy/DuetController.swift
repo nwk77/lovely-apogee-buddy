@@ -39,14 +39,9 @@ final class DuetController: ObservableObject {
 
     var isConnected: Bool { deviceID != nil }
 
-    var statusSymbol: String {
-        guard isConnected else { return "speaker.badge.exclamationmark" }
-        if isMuted || volume <= 0 { return "speaker.slash.fill" }
-        switch volume {
-        case ..<0.34: return "speaker.wave.1.fill"
-        case ..<0.67: return "speaker.wave.2.fill"
-        default: return "speaker.wave.3.fill"
-        }
+    var iconState: MenuBarIcon.State {
+        guard isConnected else { return .disconnected }
+        return isMuted || volume <= 0 ? .muted : .normal
     }
 
     func setVolumeDB(_ value: Float) {

@@ -15,8 +15,8 @@ struct ApogeeBuddyApp: App {
                 .environmentObject(loginItem)
                 .environmentObject(glue)
         } label: {
-            Image(systemName: duet.statusSymbol)
-                .accessibilityLabel(duet.isConnected ? "\(duet.name) volume" : "Duet not connected")
+            Image(nsImage: MenuBarIcon.image(for: duet.iconState))
+                .accessibilityLabel(duet.isConnected ? "\(duet.name)" : "Duet not connected")
         }
         .menuBarExtraStyle(.window)
     }
