@@ -18,6 +18,9 @@ final class GlueClient: ObservableObject {
     @Published private(set) var status: Status = .idle
     @Published private(set) var headphone: OutputState?
 
+    /// Called on the main actor with IN 1 / IN 2 peak levels in dB as Glue streams them.
+    var onMeterLevels: (([Float]) -> Void)?
+
     private var connection: NWConnection?
     private var reader = GlueProtocol.FrameReader()
     private var portIndex = 0
@@ -173,6 +176,10 @@ final class GlueClient: ObservableObject {
                 return
             }
             headphone = state
+        case .meters:
+            if let uid = deviceUID, let levels = GlueProtocol.inputMeterLevels(message.body, deviceUID: uid) {
+                onMeterLevels?(levels)
+            }
         case .setTree:
             // A subtree was replaced; refresh if it may belong to our device.
             if let uid = deviceUID, let path = String(data: message.body.prefix { $0 != 0 }, encoding: .utf8),

@@ -95,15 +95,19 @@ struct MeterReading: Equatable {
 @MainActor
 final class MeterModel: ObservableObject {
     enum Access { case unknown, granted, denied }
+    /// Where levels come from: Apogee's service (no microphone use) or, as a fallback, the audio input stream.
+    enum Source { case none, glue, tap }
 
     nonisolated static let floorDB: Float = -60
     private static let fallRateDBPerSecond: Float = 24
     private static let holdSeconds: TimeInterval = 1.5
     private static let clipSeconds: TimeInterval = 2
+    private static let clipDB: Float = -0.1
 
     @Published private(set) var channels: [MeterReading] = []
     @Published private(set) var access: Access = .unknown
     @Published private(set) var failed = false
+    @Published private(set) var source: Source = .none
 
     private let tap = InputPeakTap()
     private var timer: Timer?
@@ -112,26 +116,52 @@ final class MeterModel: ObservableObject {
     private var clipUntil: [Date] = []
     private var device: AudioObjectID?
     private var visible = false
+    private var glueStatus: GlueClient.Status = .idle
+    private var glueLevels: [Float] = []
 
     init() {
         access = Self.currentAccess()
     }
 
-    func update(device: AudioObjectID?, channelCount: Int, visible: Bool) {
-        let changed = device != self.device || visible != self.visible
+    /// True only when the microphone fallback is needed and the user has not allowed it.
+    var blockedByPermission: Bool { source == .tap && access == .denied }
+
+    func update(device: AudioObjectID?, channelCount: Int, visible: Bool, glue: GlueClient.Status) {
+        let changed = device != self.device || visible != self.visible || glue != glueStatus
         self.device = device
         self.visible = visible
+        glueStatus = glue
         resize(to: channelCount)
         if changed { reconfigure() }
+    }
+
+    func ingestGlue(_ levelsDB: [Float]) {
+        glueLevels = levelsDB
     }
 
     private func reconfigure() {
         stop()
         guard visible, let device else { return }
+        switch glueStatus {
+        case .ready:
+            source = .glue
+            failed = false
+            startTimer()
+        case .unavailable:
+            source = .tap
+            startTap(device)
+        case .idle, .connecting:
+            // Wait for Glue before touching the microphone, so the system mic indicator doesn't flash.
+            source = .none
+        }
+    }
+
+    private func startTap(_ device: AudioObjectID) {
         switch Self.currentAccess() {
         case .granted:
             access = .granted
-            start(device)
+            failed = !tap.start(device: device)
+            if !failed { startTimer() }
         case .denied:
             access = .denied
         case .unknown:
@@ -139,15 +169,13 @@ final class MeterModel: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.access = granted ? .granted : .denied
-                    if granted { self.reconfigure() }
+                    if granted, self.source == .tap { self.reconfigure() }
                 }
             }
         }
     }
 
-    private func start(_ device: AudioObjectID) {
-        failed = !tap.start(device: device)
-        guard !failed else { return }
+    private func startTimer() {
         lastTick = Date()
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -160,6 +188,8 @@ final class MeterModel: ObservableObject {
         timer?.invalidate()
         timer = nil
         tap.stop()
+        source = .none
+        glueLevels = []
         channels = channels.map { _ in MeterReading() }
     }
 
@@ -174,18 +204,27 @@ final class MeterModel: ObservableObject {
         let now = Date()
         let dt = Float(now.timeIntervalSince(lastTick))
         lastTick = now
-        let peaks = tap.drain()
+        let tapPeaks = source == .tap ? tap.drain() : []
         var next = channels
         for i in next.indices {
-            let linear = i < peaks.count ? peaks[i] : 0
-            let db = linear > 0 ? max(20 * log10(linear), Self.floorDB) : Self.floorDB
+            let db: Float
+            let clipping: Bool
+            if source == .glue {
+                let raw = i < glueLevels.count ? glueLevels[i] : -.infinity
+                db = raw.isNaN ? Self.floorDB : min(max(raw, Self.floorDB), 0)
+                clipping = raw >= Self.clipDB
+            } else {
+                let linear = i < tapPeaks.count ? tapPeaks[i] : 0
+                db = linear > 0 ? max(20 * log10(linear), Self.floorDB) : Self.floorDB
+                clipping = linear >= 0.999
+            }
             var reading = next[i]
             reading.level = max(db, reading.level - Self.fallRateDBPerSecond * dt)
             if db >= reading.hold || now > holdUntil[i] {
                 reading.hold = db >= reading.hold ? db : reading.level
                 holdUntil[i] = now.addingTimeInterval(Self.holdSeconds)
             }
-            if linear >= 0.999 { clipUntil[i] = now.addingTimeInterval(Self.clipSeconds) }
+            if clipping { clipUntil[i] = now.addingTimeInterval(Self.clipSeconds) }
             reading.clipped = now < clipUntil[i]
             next[i] = reading
         }

@@ -67,3 +67,27 @@ struct GlueProtocolTests {
         return data
     }
 }
+
+struct GlueMeterTests {
+    private func body(uid: String, triples: [[Float]]) -> Data {
+        var data = Data(uid.utf8) + [0]
+        for value in triples.flatMap({ $0 }) {
+            data.append(contentsOf: withUnsafeBytes(of: value.bitPattern.littleEndian, Array.init))
+        }
+        return data
+    }
+
+    @Test func extractsInputLevelsFromTriples() {
+        var triples = [[Float]](repeating: [0, -.infinity, -.infinity], count: 14)
+        triples[4] = [0, -34.2, -34.2]
+        triples[5] = [0, -84.3, -84.3]
+        let levels = GlueProtocol.inputMeterLevels(body(uid: "duetX", triples: triples), deviceUID: "duetX")
+        #expect(levels == [-34.2, -84.3])
+    }
+
+    @Test func ignoresOtherDevicesAndShortMessages() {
+        let triples = [[Float]](repeating: [0, -20, -20], count: 14)
+        #expect(GlueProtocol.inputMeterLevels(body(uid: "other", triples: triples), deviceUID: "duetX") == nil)
+        #expect(GlueProtocol.inputMeterLevels(body(uid: "duetX", triples: Array(triples.prefix(3))), deviceUID: "duetX") == nil)
+    }
+}

@@ -17,6 +17,7 @@ enum GlueProtocol {
         case setTree = 2
         case setProperty = 3
         case setEntireTree = 6
+        case meters = 8
     }
 
     enum ValueTag: UInt8 {
@@ -185,6 +186,24 @@ enum GlueProtocol {
             return (index, .int(Int64(Int32(bitPattern: bits))))
         default:
             return (index, .other)
+        }
+    }
+
+    // MARK: Meters
+
+    /// Meter messages are `<device uid>\0` followed by little-endian Float32 triples `[0, a, b]` (dB; -inf = silence).
+    /// Triples 4 and 5 carry the analog inputs IN 1 and IN 2 (observed on a Duet 3; IN 2 mapping inferred).
+    static let inputMeterTriples = [4, 5]
+
+    static func inputMeterLevels(_ body: Data, deviceUID: String) -> [Float]? {
+        let bytes = [UInt8](body)
+        guard let end = bytes.firstIndex(of: 0), String(decoding: bytes[..<end], as: UTF8.self) == deviceUID else { return nil }
+        let floatCount = (bytes.count - end - 1) / 4
+        guard floatCount >= (inputMeterTriples.max() ?? 0) * 3 + 2 else { return nil }
+        return inputMeterTriples.map { triple in
+            let offset = end + 1 + (triple * 3 + 1) * 4
+            let bits = (0..<4).reduce(UInt32(0)) { $0 | UInt32(bytes[offset + $1]) << (8 * $1) }
+            return Float(bitPattern: bits)
         }
     }
 

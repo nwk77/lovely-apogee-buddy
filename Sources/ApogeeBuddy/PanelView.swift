@@ -39,11 +39,13 @@ struct PanelView: View {
         })
         .onChange(of: duet.deviceID) { _ in syncActivity() }
         .onChange(of: duet.inputChannels) { _ in syncActivity() }
+        .onChange(of: glue.status) { _ in syncActivity() }
     }
 
     private func applyActivity(visible: Bool) {
-        meters.update(device: duet.deviceID, channelCount: duet.inputChannels, visible: visible)
+        glue.onMeterLevels = { [weak meters] in meters?.ingestGlue($0) }
         glue.setActive(visible && duet.isConnected)
+        meters.update(device: duet.deviceID, channelCount: duet.inputChannels, visible: visible, glue: glue.status)
     }
 
     private func syncActivity() {
@@ -113,8 +115,7 @@ struct PanelView: View {
     private var inputSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionLabel("Inputs")
-            switch meters.access {
-            case .denied:
+            if meters.blockedByPermission {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Microphone access is required to show input levels.")
                         .font(.caption)
@@ -126,7 +127,7 @@ struct PanelView: View {
                     }
                     .controlSize(.small)
                 }
-            default:
+            } else {
                 if meters.failed {
                     Text("Unable to read input levels.")
                         .font(.caption)
