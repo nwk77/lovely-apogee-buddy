@@ -17,6 +17,8 @@ final class GlueClient: ObservableObject {
 
     @Published private(set) var status: Status = .idle
     @Published private(set) var headphone: OutputState?
+    /// IN 1, IN 2 analog level setting (mic / instrument / line); empty until known.
+    @Published private(set) var inputKinds: [GlueProtocol.InputKind] = []
 
     /// Called on the main actor with input and output peak levels (dBFS) as Glue streams them.
     var onMeterLevels: ((GlueProtocol.MeterFrame) -> Void)?
@@ -29,6 +31,8 @@ final class GlueClient: ObservableObject {
     private var deviceUID: String?
     private var gainIndex: UInt32 = 0
     private var muteIndex: UInt32 = 0
+    private var inputKindChannels: [UInt32: Int] = [:]
+    private static let analogInputCount = 2
 
     private var gainPath: String? { deviceUID.map { "/dev/\($0)/hwout/hwout1/gain" } }
     private var mutePath: String? { deviceUID.map { "/dev/\($0)/hwout/hwout1/mute" } }
@@ -144,6 +148,7 @@ final class GlueClient: ObservableObject {
         connection?.cancel()
         connection = nil
         headphone = nil
+        inputKinds = []
         deviceUID = nil
     }
 
@@ -166,8 +171,12 @@ final class GlueClient: ObservableObject {
         case .setEntireTree:
             if let root = GlueProtocol.tree(fromZlib: message.body) { load(root) }
         case .setProperty:
-            guard deviceUID != nil, var state = headphone,
-                  let update = GlueProtocol.propertyUpdate(message.body) else { return }
+            guard deviceUID != nil, let update = GlueProtocol.propertyUpdate(message.body) else { return }
+            if let channel = inputKindChannels[update.index], channel < inputKinds.count, let raw = update.value.double {
+                inputKinds[channel] = GlueProtocol.InputKind(analogRefLevel: Int(raw))
+                return
+            }
+            guard var state = headphone else { return }
             if update.index == gainIndex, let db = update.value.double {
                 state.gainDB = db
             } else if update.index == muteIndex, let muted = update.value.bool {
@@ -203,6 +212,7 @@ final class GlueClient: ObservableObject {
         else {
             deviceUID = nil
             headphone = nil
+            inputKinds = []
             status = .unavailable
             return
         }
@@ -210,6 +220,14 @@ final class GlueClient: ObservableObject {
         gainIndex = GlueProtocol.propertyIndex("/dev/\(duet.type)/hwout/hwout1/gain")
         muteIndex = GlueProtocol.propertyIndex("/dev/\(duet.type)/hwout/hwout1/mute")
         headphone = OutputState(gainDB: gain, muted: muted)
+
+        let inputs = duet.child("hwin")
+        inputKindChannels = [:]
+        inputKinds = (0..<Self.analogInputCount).map { channel in
+            inputKindChannels[GlueProtocol.propertyIndex("/dev/\(duet.type)/hwin/hwin\(channel)/analogRefLevel")] = channel
+            guard let raw = inputs?.child("hwin\(channel)")?.properties["analogRefLevel"]?.double else { return .unknown }
+            return GlueProtocol.InputKind(analogRefLevel: Int(raw))
+        }
         status = .ready
     }
 }

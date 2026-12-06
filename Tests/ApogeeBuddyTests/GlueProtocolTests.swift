@@ -98,3 +98,13 @@ struct GlueMeterTests {
         #expect(inputsOnly?.outputs.isEmpty == true)
     }
 }
+
+struct InputKindTests {
+    @Test func mapsAnalogRefLevelValues() {
+        #expect(GlueProtocol.InputKind(analogRefLevel: 1) == .mic)
+        #expect(GlueProtocol.InputKind(analogRefLevel: 2) == .line)
+        #expect(GlueProtocol.InputKind(analogRefLevel: 3) == .line)
+        #expect(GlueProtocol.InputKind(analogRefLevel: 4) == .instrument)
+        #expect(GlueProtocol.InputKind(analogRefLevel: 9) == .unknown)
+    }
+}

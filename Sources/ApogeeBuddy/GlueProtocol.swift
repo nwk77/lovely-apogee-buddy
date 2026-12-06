@@ -189,6 +189,23 @@ enum GlueProtocol {
         }
     }
 
+    // MARK: Input analog level
+
+    /// What an analog input is set up for, from the per-input `analogRefLevel` property
+    /// (observed on a Duet 3 while switching Control 2's Analog Level: 1 Mic, 2 +4 dBu, 3 -10 dBV, 4 Instrument).
+    enum InputKind: Equatable {
+        case mic, instrument, line, unknown
+
+        init(analogRefLevel: Int) {
+            switch analogRefLevel {
+            case 1: self = .mic
+            case 2, 3: self = .line
+            case 4: self = .instrument
+            default: self = .unknown
+            }
+        }
+    }
+
     // MARK: Meters
 
     /// Meter messages are `<device uid>\0` followed by little-endian Float32 triples `[0, a, b]` (dB; -inf = silence).

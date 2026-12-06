@@ -1,6 +1,16 @@
 import AppKit
 import SwiftUI
 
+/// Column geometry shared by the output and input rows so icons, labels, tracks and values line up.
+private enum Layout {
+    static let panelWidth: CGFloat = 260
+    static let panelPadding: CGFloat = 12
+    static let iconWidth: CGFloat = 16
+    static let labelWidth: CGFloat = 30
+    static let valueWidth: CGFloat = 42
+    static let spacing: CGFloat = 6
+}
+
 struct PanelView: View {
     @EnvironmentObject private var duet: DuetController
     @EnvironmentObject private var meters: MeterModel
@@ -19,14 +29,15 @@ struct PanelView: View {
                 Text("Connect your Apogee Duet via USB.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 12)
             }
             Divider()
             footer
         }
-        .padding(14)
-        .frame(width: 300)
+        .padding(Layout.panelPadding)
+        .frame(width: Layout.panelWidth)
         // SwiftUI defers view updates (incl. onChange) while the panel is hidden, so
         // start/stop live work directly from the window-visibility callback.
         .background(WindowVisibilityObserver { visible in
@@ -137,7 +148,7 @@ struct PanelView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                InputMeters(levels: meters.levels)
+                InputMeters(levels: meters.levels, kinds: glue.inputKinds)
                 MeterScale()
             }
         }
@@ -189,10 +200,10 @@ private struct OutputRow: View {
     let onGain: (Double) -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Layout.spacing) {
             Button(action: onMute) {
                 Image(systemName: muted ? "speaker.slash.fill" : icon)
-                    .frame(width: 18)
+                    .frame(width: Layout.iconWidth)
                     .foregroundStyle(muted ? Color.red : Color.primary)
             }
             .buttonStyle(.borderless)
@@ -203,7 +214,7 @@ private struct OutputRow: View {
             Text(label)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .frame(width: 42, alignment: .leading)
+                .frame(width: Layout.labelWidth, alignment: .leading)
 
             LevelSlider(
                 levels: levels,
@@ -219,7 +230,7 @@ private struct OutputRow: View {
             Text(!canSetGain ? "—" : muted ? "Muted" : "\(Int(gainDB.rounded())) dB")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: 52, alignment: .trailing)
+                .frame(width: Layout.valueWidth, alignment: .trailing)
         }
     }
 }
@@ -259,10 +270,11 @@ private struct LevelSlider: View {
 
 private struct InputMeters: View {
     @ObservedObject var levels: MeterLevels
+    let kinds: [GlueProtocol.InputKind]
 
     var body: some View {
         ForEach(Array(levels.snapshot.inputs.enumerated()), id: \.offset) { index, reading in
-            MeterRow(label: "IN \(index + 1)", reading: reading)
+            MeterRow(label: "IN \(index + 1)", kind: index < kinds.count ? kinds[index] : .unknown, reading: reading)
         }
     }
 }
@@ -277,22 +289,56 @@ private struct SectionLabel: View {
     }
 }
 
+/// Icon for an input's analog level setting, tinted like the SF Symbols used for the outputs.
+/// All three use template images from the app bundle, with an SF Symbol as fallback.
+private struct InputIcon: View {
+    let kind: GlueProtocol.InputKind
+
+    var body: some View {
+        switch kind {
+        case .instrument: bundled("InputIconInst", fallback: "guitars")
+        case .mic, .unknown: bundled("InputIconMic", fallback: "mic")
+        case .line: bundled("InputIconLine", fallback: "cable.connector")
+        }
+    }
+
+    @ViewBuilder
+    private func bundled(_ resource: String, fallback: String) -> some View {
+        if let image = NSImage(named: resource) {
+            Image(nsImage: image)
+                .renderingMode(.template)
+                .foregroundStyle(.primary)
+        } else {
+            Image(systemName: fallback)
+        }
+    }
+}
+
 private struct MeterRow: View {
     let label: String
+    let kind: GlueProtocol.InputKind
     let reading: MeterReading
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Layout.spacing) {
+            // Fixed height so a taller glyph (the guitar) can't change the row spacing.
+            InputIcon(kind: kind).frame(width: Layout.iconWidth, height: Layout.iconWidth)
             Text(label)
-                .font(.caption.monospacedDigit())
+                .font(.caption)
                 .foregroundStyle(.secondary)
-                .frame(width: 28, alignment: .leading)
+                .frame(width: Layout.labelWidth, alignment: .leading)
             MeterBar(reading: reading)
                 .frame(height: 8)
-            Circle()
-                .fill(reading.clipped ? Color.red : Color.secondary.opacity(0.25))
-                .frame(width: 8, height: 8)
-                .help("Clip")
+            // Sits under the number of the output rows' "-53 dB" readout; the hidden text takes the same space.
+            HStack(spacing: 0) {
+                Text("-53").hidden().overlay {
+                    Circle().fill(reading.clipped ? Color.red : Color.secondary.opacity(0.25)).frame(width: 8, height: 8)
+                }
+                Text(" dB").hidden()
+            }
+            .font(.caption.monospacedDigit())
+            .frame(width: Layout.valueWidth, alignment: .trailing)
+            .help("Clip")
         }
     }
 }
@@ -334,11 +380,11 @@ private struct MeterBar: View {
 }
 
 private struct MeterScale: View {
-    private let marks: [Float] = [-60, -40, -20, -12, -6, 0]
+    private let marks: [Float] = [-60, -40, -20, -6, 0]
 
     var body: some View {
-        HStack(spacing: 8) {
-            Color.clear.frame(width: 28, height: 1)
+        HStack(spacing: Layout.spacing) {
+            Color.clear.frame(width: Layout.iconWidth + Layout.spacing + Layout.labelWidth, height: 1)
             GeometryReader { geo in
                 ForEach(marks, id: \.self) { mark in
                     Text(mark == 0 ? "0" : "\(Int(mark))")
@@ -349,7 +395,7 @@ private struct MeterScale: View {
                 }
             }
             .frame(height: 10)
-            Color.clear.frame(width: 8, height: 1)
+            Color.clear.frame(width: Layout.valueWidth, height: 1)
         }
     }
 }
