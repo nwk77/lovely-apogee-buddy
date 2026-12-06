@@ -9,6 +9,8 @@ private enum Layout {
     static let labelWidth: CGFloat = 30
     static let knobSize: CGFloat = 30
     static let spacing: CGFloat = 6
+    /// Vertical gap between the four meter rows (each is `knobSize` tall, so all meters share one pitch).
+    static let rowSpacing: CGFloat = 2
 }
 
 struct PanelView: View {
@@ -23,8 +25,12 @@ struct PanelView: View {
             header
             Divider()
             if duet.isConnected {
-                outputSection
-                inputSection
+                // One block: outputs, the shared dB scale as the divider, then inputs.
+                VStack(alignment: .leading, spacing: Layout.rowSpacing) {
+                    outputRows
+                    MeterScale()
+                    inputRows
+                }
             } else {
                 Text("Connect your Apogee Duet via USB.")
                     .font(.callout)
@@ -83,9 +89,9 @@ struct PanelView: View {
         }
     }
 
-    private var outputSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionLabel("Outputs")
+    @ViewBuilder
+    private var outputRows: some View {
+        Group {
             OutputRow(
                 label: "Main",
                 icon: "hifispeaker",
@@ -129,9 +135,8 @@ struct PanelView: View {
     }
 
     @ViewBuilder
-    private var inputSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionLabel("Inputs")
+    private var inputRows: some View {
+        Group {
             if meters.blockedByPermission {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Microphone access is required to show input levels.")
@@ -156,7 +161,6 @@ struct PanelView: View {
                     glueUnavailable: glue.status == .unavailable,
                     activeInput: { if case .input(let channel) = glue.knobTarget { channel } else { nil } }()
                 )
-                MeterScale()
             }
         }
     }
@@ -281,16 +285,6 @@ private struct InputMeters: View {
     }
 }
 
-private struct SectionLabel: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text.uppercased())
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
-    }
-}
-
 /// Icon for an input's analog level setting, tinted like the SF Symbols used for the outputs.
 /// All three use template images from the app bundle, with an SF Symbol as fallback.
 private struct InputIcon: View {
@@ -344,6 +338,8 @@ private struct MeterRow: View {
                 .frame(width: Layout.knobSize)
                 .help("Clip")
         }
+        // Same height as an output row so the four meters are evenly spaced.
+        .frame(height: Layout.knobSize)
     }
 }
 
@@ -383,22 +379,47 @@ private struct MeterBar: View {
     }
 }
 
+/// dB ruler shared by the output and input meters, aligned to the meter bars. It is symmetric: a hairline above
+/// the numbers with ticks pointing up (away from them), and the same hairline mirrored below with ticks pointing down.
 private struct MeterScale: View {
-    private let marks: [Float] = [-60, -40, -20, -6, 0]
+    /// Every tick carries a number.
+    private static let labelled: [Float] = [-60, -40, -20, -12, -6, 0]
+    private static let majorTick: CGFloat = 4
+    private static let labelHeight: CGFloat = 9
+    private static let height: CGFloat = 2 * (majorTick + 0.5) + labelHeight
 
     var body: some View {
         HStack(spacing: Layout.spacing) {
             Color.clear.frame(width: Layout.iconWidth + Layout.spacing + Layout.labelWidth, height: 1)
             GeometryReader { geo in
-                ForEach(marks, id: \.self) { mark in
-                    Text(mark == 0 ? "0" : "\(Int(mark))")
-                        .font(.system(size: 8).monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                        .fixedSize()
-                        .position(x: geo.size.width * MeterBar.fraction(mark), y: 5)
+                let width = geo.size.width
+                ZStack(alignment: .topLeading) {
+                    Canvas { context, size in
+                        var rules = Path()
+                        // Top rule: ticks rise from the line. Bottom rule: the mirror image, ticks fall from the line.
+                        let edge = Self.majorTick + 0.5
+                        for (lineY, direction) in [(edge, CGFloat(-1)), (size.height - edge, CGFloat(1))] {
+                            rules.move(to: CGPoint(x: 0, y: lineY))
+                            rules.addLine(to: CGPoint(x: size.width, y: lineY))
+                            for mark in Self.labelled {
+                                // Keep the end ticks fully inside the bar's extent.
+                                let x = min(max(size.width * MeterBar.fraction(mark), 0.5), size.width - 0.5)
+                                rules.move(to: CGPoint(x: x, y: lineY))
+                                rules.addLine(to: CGPoint(x: x, y: lineY + direction * Self.majorTick))
+                            }
+                        }
+                        context.stroke(rules, with: .color(.secondary.opacity(0.5)), lineWidth: 1)
+                    }
+                    ForEach(Self.labelled, id: \.self) { mark in
+                        Text(mark == 0 ? "0" : "\(Int(mark))")
+                            .font(.system(size: 7).monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                            .fixedSize()
+                            .position(x: width * MeterBar.fraction(mark), y: Self.height / 2)
+                    }
                 }
             }
-            .frame(height: 10)
+            .frame(height: Self.height)
             Color.clear.frame(width: Layout.knobSize, height: 1)
         }
     }
