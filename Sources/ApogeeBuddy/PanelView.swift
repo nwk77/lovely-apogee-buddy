@@ -1,8 +1,74 @@
 import AppKit
 import SwiftUI
 
+/// Which arrangement of the meters the panel shows.
+enum PanelLayout: String {
+    case horizontal, vertical
+}
+
+/// Everything one output (Main or HP) needs to be drawn and controlled, independent of the panel layout.
+struct OutputChannel: Identifiable {
+    let id: String
+    /// Used in the horizontal layout and for accessibility.
+    let label: String
+    /// Short label under the column in the vertical layout.
+    let columnLabel: String
+    let icon: String
+    let gainDB: Double
+    let range: ClosedRange<Double>
+    /// Index into `MeterLevels.snapshot.outputs`; nil shows no level.
+    let meterIndex: Int?
+    /// The hardware knob is (probably) controlling this channel.
+    let isActive: Bool
+    let muted: Bool
+    let canMute: Bool
+    let canSetGain: Bool
+    /// Explains why the channel is unavailable.
+    let hint: String?
+    let onMute: () -> Void
+    let onGain: (Double) -> Void
+}
+
+/// What the input rows/columns need besides the meter readings themselves.
+struct InputContext {
+    let kinds: [GlueProtocol.InputKind]
+    let glueUnavailable: Bool
+    let activeInput: Int?
+
+    /// nil = not known yet: leave the icon blank rather than guess, so it never flips from a wrong icon.
+    /// Without Apogee's service the setting can't be read at all, so fall back to the mic icon.
+    func kind(at index: Int) -> GlueProtocol.InputKind? {
+        if index < kinds.count { return kinds[index] }
+        return glueUnavailable ? .unknown : nil
+    }
+}
+
+extension MeterReading {
+    /// Output meters show the level only: holding at the floor hides the peak-hold marker.
+    static func output(_ db: Float?) -> MeterReading {
+        MeterReading(level: db ?? MeterModel.floorDB, hold: MeterModel.floorDB, clipped: false)
+    }
+}
+
+/// Explains why input levels are unavailable when the microphone fallback is blocked.
+struct MicrophonePermissionNotice: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Microphone access is required to show input levels.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button("Open Privacy Settings") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            .controlSize(.small)
+        }
+    }
+}
+
 /// Column geometry shared by the output and input rows so icons, labels, meters and knobs line up.
-private enum Layout {
+enum Layout {
     static let panelWidth: CGFloat = 260
     static let panelPadding: CGFloat = 12
     static let iconWidth: CGFloat = 16
@@ -19,17 +85,28 @@ struct PanelView: View {
     @EnvironmentObject private var loginItem: LoginItem
     @EnvironmentObject private var glue: GlueClient
     @State private var isVisible = false
+    @AppStorage("panelLayout") private var layout: PanelLayout = .horizontal
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
             Divider()
             if duet.isConnected {
-                // One block: outputs, the shared dB scale as the divider, then inputs.
-                VStack(alignment: .leading, spacing: Layout.rowSpacing) {
-                    outputRows
-                    MeterScale()
-                    inputRows
+                switch layout {
+                case .horizontal:
+                    // All four meter rows share one pitch.
+                    VStack(alignment: .leading, spacing: Layout.rowSpacing) {
+                        outputRows
+                        inputRows
+                    }
+                case .vertical:
+                    VerticalMeters(
+                        outputs: outputChannels,
+                        inputs: inputContext,
+                        inputCount: duet.inputChannels,
+                        levels: meters.levels,
+                        notice: meters.blockedByPermission ? .permission : meters.failed ? .unreadable : nil
+                    )
                 }
             } else {
                 Text("Connect your Apogee Duet via USB.")
@@ -43,7 +120,7 @@ struct PanelView: View {
             footer
         }
         .padding(Layout.panelPadding)
-        .frame(width: Layout.panelWidth)
+        .frame(width: layout == .vertical ? VerticalLayout.panelWidth : Layout.panelWidth)
         // SwiftUI defers view updates (incl. onChange) while the panel is hidden, so
         // start/stop live work directly from the window-visibility callback.
         .background(WindowVisibilityObserver { visible in
@@ -89,48 +166,51 @@ struct PanelView: View {
         }
     }
 
+    /// Main and HP, shared by both layouts.
+    private var outputChannels: [OutputChannel] {
+        var channels = [OutputChannel(
+            id: "main", label: "Main", columnLabel: "SP", icon: "hifispeaker",
+            gainDB: Double(duet.volumeDB),
+            range: Double(duet.volumeRangeDB.lowerBound)...Double(duet.volumeRangeDB.upperBound),
+            meterIndex: 0, isActive: glue.knobTarget == .main,
+            muted: duet.isMuted, canMute: duet.canMute, canSetGain: duet.canSetVolume, hint: nil,
+            onMute: duet.toggleMute,
+            onGain: { [duet, glue] in duet.setVolumeDB(Float($0)); glue.noteLocalChange(.main) }
+        )]
+        if let hp = glue.headphone, glue.status == .ready {
+            channels.append(OutputChannel(
+                id: "hp", label: "HP", columnLabel: "HP", icon: "headphones",
+                gainDB: hp.gainDB, range: GlueClient.gainRange,
+                meterIndex: 1, isActive: glue.knobTarget == .headphone,
+                muted: hp.muted, canMute: true, canSetGain: true, hint: nil,
+                onMute: glue.toggleHeadphoneMute, onGain: glue.setHeadphoneGain
+            ))
+        } else {
+            channels.append(OutputChannel(
+                id: "hp", label: "HP", columnLabel: "HP", icon: "headphones",
+                gainDB: GlueClient.gainRange.lowerBound, range: GlueClient.gainRange,
+                meterIndex: nil, isActive: false, muted: false, canMute: false, canSetGain: false,
+                hint: glue.status == .unavailable
+                    ? "Headphone control needs Apogee's background service (installed with Apogee Control 2)."
+                    : "Connecting…",
+                onMute: {}, onGain: { _ in }
+            ))
+        }
+        return channels
+    }
+
+    private var inputContext: InputContext {
+        InputContext(
+            kinds: glue.inputKinds,
+            glueUnavailable: glue.status == .unavailable,
+            activeInput: { if case .input(let channel) = glue.knobTarget { channel } else { nil } }()
+        )
+    }
+
     @ViewBuilder
     private var outputRows: some View {
-        Group {
-            OutputRow(
-                label: "Main",
-                icon: "hifispeaker",
-                gainDB: Double(duet.volumeDB),
-                range: Double(duet.volumeRangeDB.lowerBound)...Double(duet.volumeRangeDB.upperBound),
-                levels: meters.levels,
-                meterIndex: 0,
-                isActive: glue.knobTarget == .main,
-                muted: duet.isMuted,
-                canMute: duet.canMute,
-                canSetGain: duet.canSetVolume,
-                onMute: duet.toggleMute,
-                onGain: { duet.setVolumeDB(Float($0)); glue.noteLocalChange(.main) }
-            )
-            if let hp = glue.headphone, glue.status == .ready {
-                OutputRow(
-                    label: "HP",
-                    icon: "headphones",
-                    gainDB: hp.gainDB,
-                    range: GlueClient.gainRange,
-                    levels: meters.levels,
-                    meterIndex: 1,
-                    isActive: glue.knobTarget == .headphone,
-                    muted: hp.muted,
-                    canMute: true,
-                    canSetGain: true,
-                    onMute: glue.toggleHeadphoneMute,
-                    onGain: glue.setHeadphoneGain
-                )
-            } else {
-                OutputRow(
-                    label: "HP", icon: "headphones", gainDB: GlueClient.gainRange.lowerBound,
-                    range: GlueClient.gainRange, levels: meters.levels, meterIndex: nil, isActive: false, muted: false, canMute: false, canSetGain: false,
-                    onMute: {}, onGain: { _ in }
-                )
-                .help(glue.status == .unavailable
-                      ? "Headphone control needs Apogee's background service (installed with Apogee Control 2)."
-                      : "Connecting…")
-            }
+        ForEach(outputChannels) { channel in
+            OutputRow(channel: channel, levels: meters.levels)
         }
     }
 
@@ -138,29 +218,14 @@ struct PanelView: View {
     private var inputRows: some View {
         Group {
             if meters.blockedByPermission {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Microphone access is required to show input levels.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Button("Open Privacy Settings") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                    .controlSize(.small)
-                }
+                MicrophonePermissionNotice()
             } else {
                 if meters.failed {
                     Text("Unable to read input levels.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                InputMeters(
-                    levels: meters.levels,
-                    kinds: glue.inputKinds,
-                    glueUnavailable: glue.status == .unavailable,
-                    activeInput: { if case .input(let channel) = glue.knobTarget { channel } else { nil } }()
-                )
+                InputMeters(levels: meters.levels, context: inputContext)
             }
         }
     }
@@ -175,6 +240,14 @@ struct PanelView: View {
                 .toggleStyle(.checkbox)
                 .font(.caption)
                 Spacer()
+                Button {
+                    layout = layout == .horizontal ? .vertical : .horizontal
+                } label: {
+                    Image(systemName: layout == .horizontal ? "chart.bar.fill" : "line.3.horizontal")
+                }
+                .buttonStyle(.borderless)
+                .help(layout == .horizontal ? "Switch to the vertical layout" : "Switch to the horizontal layout")
+                .accessibilityLabel(layout == .horizontal ? "Vertical layout" : "Horizontal layout")
                 Button("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
                     .controlSize(.small)
@@ -197,50 +270,39 @@ struct PanelView: View {
 }
 
 private struct OutputRow: View {
-    let label: String
-    let icon: String
-    let gainDB: Double
-    let range: ClosedRange<Double>
+    let channel: OutputChannel
     let levels: MeterLevels
-    /// Index into `levels.snapshot.outputs`; nil shows no level.
-    let meterIndex: Int?
-    /// The hardware knob is (probably) controlling this channel.
-    let isActive: Bool
-    let muted: Bool
-    let canMute: Bool
-    let canSetGain: Bool
-    let onMute: () -> Void
-    let onGain: (Double) -> Void
 
     var body: some View {
         HStack(spacing: Layout.spacing) {
-            Button(action: onMute) {
-                Image(systemName: muted ? "speaker.slash.fill" : icon)
+            Button(action: channel.onMute) {
+                Image(systemName: channel.muted ? "speaker.slash.fill" : channel.icon)
                     .frame(width: Layout.iconWidth)
-                    .foregroundStyle(muted ? Color.red : isActive ? Color.accentColor : Color.primary)
+                    .foregroundStyle(channel.muted ? Color.red : channel.isActive ? Color.accentColor : Color.primary)
             }
             .buttonStyle(.borderless)
-            .disabled(!canMute)
-            .help(muted ? "Unmute \(label)" : "Mute \(label)")
-            .accessibilityLabel(muted ? "Unmute \(label)" : "Mute \(label)")
+            .disabled(!channel.canMute)
+            .help(channel.muted ? "Unmute \(channel.label)" : "Mute \(channel.label)")
+            .accessibilityLabel(channel.muted ? "Unmute \(channel.label)" : "Mute \(channel.label)")
 
-            Text(label)
+            Text(channel.label)
                 .font(.caption)
-                .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
+                .foregroundStyle(channel.isActive ? Color.accentColor : Color.secondary)
                 .frame(width: Layout.labelWidth, alignment: .leading)
 
-            OutputMeters(levels: levels, meterIndex: meterIndex)
+            OutputMeters(levels: levels, meterIndex: channel.meterIndex)
 
             GainKnob(
-                value: gainDB,
-                range: range,
-                isEnabled: canSetGain,
-                muted: muted,
-                accessibilityLabel: "\(label) level",
-                onChange: onGain
+                value: channel.gainDB,
+                range: channel.range,
+                isEnabled: channel.canSetGain,
+                muted: channel.muted,
+                accessibilityLabel: "\(channel.label) level",
+                onChange: channel.onGain
             )
             .frame(width: Layout.knobSize, height: Layout.knobSize)
         }
+        .help(channel.hint ?? "")
     }
 }
 
@@ -250,44 +312,30 @@ private struct OutputMeters: View {
     @ObservedObject var levels: MeterLevels
     let meterIndex: Int?
 
-    private func reading(_ db: Float?) -> MeterReading {
-        // hold at the floor hides the peak-hold marker; outputs show the level only.
-        MeterReading(level: db ?? MeterModel.floorDB, hold: MeterModel.floorDB, clipped: false)
-    }
-
     var body: some View {
         let outputs = levels.snapshot.outputs
         let level = meterIndex.flatMap { $0 < outputs.count ? outputs[$0] : nil }
         VStack(spacing: 1) {
-            MeterBar(reading: reading(level?.left)).frame(height: 4)
-            MeterBar(reading: reading(level?.right)).frame(height: 4)
+            MeterBar(reading: .output(level?.left)).frame(height: 4)
+            MeterBar(reading: .output(level?.right)).frame(height: 4)
         }
     }
 }
 
 private struct InputMeters: View {
     @ObservedObject var levels: MeterLevels
-    let kinds: [GlueProtocol.InputKind]
-    let glueUnavailable: Bool
-    let activeInput: Int?
-
-    /// nil = not known yet: leave the icon blank rather than guess, so it never flips from a wrong icon.
-    /// Without Apogee's service the setting can't be read at all, so fall back to the mic icon.
-    private func kind(at index: Int) -> GlueProtocol.InputKind? {
-        if index < kinds.count { return kinds[index] }
-        return glueUnavailable ? .unknown : nil
-    }
+    let context: InputContext
 
     var body: some View {
         ForEach(Array(levels.snapshot.inputs.enumerated()), id: \.offset) { index, reading in
-            MeterRow(label: "IN \(index + 1)", kind: kind(at: index), isActive: activeInput == index, reading: reading)
+            MeterRow(label: "IN \(index + 1)", kind: context.kind(at: index), isActive: context.activeInput == index, reading: reading)
         }
     }
 }
 
 /// Icon for an input's analog level setting, tinted like the SF Symbols used for the outputs.
 /// All three use template images from the app bundle, with an SF Symbol as fallback.
-private struct InputIcon: View {
+struct InputIcon: View {
     let kind: GlueProtocol.InputKind?
     var isActive = false
 
@@ -343,8 +391,10 @@ private struct MeterRow: View {
     }
 }
 
-private struct MeterBar: View {
+struct MeterBar: View {
     let reading: MeterReading
+    /// `.horizontal` fills from the left, `.vertical` from the bottom.
+    var axis: Axis = .horizontal
 
     static func fraction(_ db: Float) -> CGFloat {
         CGFloat((db - MeterModel.floorDB) / -MeterModel.floorDB).clamped(to: 0...1)
@@ -352,8 +402,9 @@ private struct MeterBar: View {
 
     var body: some View {
         GeometryReader { geo in
-            let width = geo.size.width
-            ZStack(alignment: .leading) {
+            let vertical = axis == .vertical
+            let length = vertical ? geo.size.height : geo.size.width
+            ZStack(alignment: vertical ? .bottom : .leading) {
                 RoundedRectangle(cornerRadius: 2).fill(Color.secondary.opacity(0.2))
                 LinearGradient(
                     stops: [
@@ -362,65 +413,23 @@ private struct MeterBar: View {
                         .init(color: .yellow, location: Self.fraction(-6)),
                         .init(color: .red, location: 1),
                     ],
-                    startPoint: .leading, endPoint: .trailing
+                    startPoint: vertical ? .bottom : .leading, endPoint: vertical ? .top : .trailing
                 )
-                .mask(alignment: .leading) {
-                    Rectangle().frame(width: width * Self.fraction(reading.level))
+                .mask(alignment: vertical ? .bottom : .leading) {
+                    Rectangle().frame(
+                        width: vertical ? nil : length * Self.fraction(reading.level),
+                        height: vertical ? length * Self.fraction(reading.level) : nil
+                    )
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 2))
                 if reading.hold > MeterModel.floorDB {
+                    let travel = max(length * Self.fraction(reading.hold) - 2, 0)
                     Rectangle()
                         .fill(Color.primary.opacity(0.8))
-                        .frame(width: 2)
-                        .offset(x: max(width * Self.fraction(reading.hold) - 2, 0))
+                        .frame(width: vertical ? nil : 2, height: vertical ? 2 : nil)
+                        .offset(x: vertical ? 0 : travel, y: vertical ? -travel : 0)
                 }
             }
-        }
-    }
-}
-
-/// dB ruler shared by the output and input meters, aligned to the meter bars. It is symmetric: a hairline above
-/// the numbers with ticks pointing up (away from them), and the same hairline mirrored below with ticks pointing down.
-private struct MeterScale: View {
-    /// Every tick carries a number.
-    private static let labelled: [Float] = [-60, -40, -20, -12, -6, 0]
-    private static let majorTick: CGFloat = 4
-    private static let labelHeight: CGFloat = 9
-    private static let height: CGFloat = 2 * (majorTick + 0.5) + labelHeight
-
-    var body: some View {
-        HStack(spacing: Layout.spacing) {
-            Color.clear.frame(width: Layout.iconWidth + Layout.spacing + Layout.labelWidth, height: 1)
-            GeometryReader { geo in
-                let width = geo.size.width
-                ZStack(alignment: .topLeading) {
-                    Canvas { context, size in
-                        var rules = Path()
-                        // Top rule: ticks rise from the line. Bottom rule: the mirror image, ticks fall from the line.
-                        let edge = Self.majorTick + 0.5
-                        for (lineY, direction) in [(edge, CGFloat(-1)), (size.height - edge, CGFloat(1))] {
-                            rules.move(to: CGPoint(x: 0, y: lineY))
-                            rules.addLine(to: CGPoint(x: size.width, y: lineY))
-                            for mark in Self.labelled {
-                                // Keep the end ticks fully inside the bar's extent.
-                                let x = min(max(size.width * MeterBar.fraction(mark), 0.5), size.width - 0.5)
-                                rules.move(to: CGPoint(x: x, y: lineY))
-                                rules.addLine(to: CGPoint(x: x, y: lineY + direction * Self.majorTick))
-                            }
-                        }
-                        context.stroke(rules, with: .color(.secondary.opacity(0.5)), lineWidth: 1)
-                    }
-                    ForEach(Self.labelled, id: \.self) { mark in
-                        Text(mark == 0 ? "0" : "\(Int(mark))")
-                            .font(.system(size: 7).monospacedDigit())
-                            .foregroundStyle(.tertiary)
-                            .fixedSize()
-                            .position(x: width * MeterBar.fraction(mark), y: Self.height / 2)
-                    }
-                }
-            }
-            .frame(height: Self.height)
-            Color.clear.frame(width: Layout.knobSize, height: 1)
         }
     }
 }
