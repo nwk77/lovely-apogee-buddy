@@ -1,0 +1,208 @@
+import Foundation
+import Network
+
+/// Controls the Duet's headphone output through Apogee's local ApogeeGlue service,
+/// which owns the device's private control channel. Connected only while `isActive`
+/// because Glue streams meter data to every connected client.
+@MainActor
+final class GlueClient: ObservableObject {
+    enum Status: Equatable { case idle, connecting, ready, unavailable }
+
+    struct OutputState: Equatable {
+        var gainDB: Double
+        var muted: Bool
+    }
+
+    static let gainRange: ClosedRange<Double> = -64...0
+
+    @Published private(set) var status: Status = .idle
+    @Published private(set) var headphone: OutputState?
+
+    private var connection: NWConnection?
+    private var reader = GlueProtocol.FrameReader()
+    private var portIndex = 0
+    private var isActive = false
+    private var retryWork: DispatchWorkItem?
+    private var deviceUID: String?
+    private var gainIndex: UInt32 = 0
+    private var muteIndex: UInt32 = 0
+
+    private var gainPath: String? { deviceUID.map { "/dev/\($0)/hwout/hwout1/gain" } }
+    private var mutePath: String? { deviceUID.map { "/dev/\($0)/hwout/hwout1/mute" } }
+
+    func setActive(_ active: Bool) {
+        guard active != isActive else { return }
+        isActive = active
+        if active {
+            portIndex = 0
+            connect()
+        } else {
+            disconnect()
+            status = .idle
+        }
+    }
+
+    func setHeadphoneGain(_ db: Double) {
+        guard let path = gainPath, var state = headphone, status == .ready else { return }
+        let clamped = min(max(db, Self.gainRange.lowerBound), Self.gainRange.upperBound)
+        guard clamped.isFinite else { return }
+        state.gainDB = clamped
+        headphone = state
+        send(GlueProtocol.setPropertyFrame(path: path, double: clamped))
+        if state.muted, let mutePath {
+            headphone?.muted = false
+            send(GlueProtocol.setPropertyFrame(path: mutePath, bool: false))
+        }
+    }
+
+    func toggleHeadphoneMute() {
+        guard let path = mutePath, var state = headphone, status == .ready else { return }
+        state.muted.toggle()
+        headphone = state
+        send(GlueProtocol.setPropertyFrame(path: path, bool: state.muted))
+    }
+
+    // MARK: Connection
+
+    private func connect() {
+        disconnect()
+        guard isActive else { return }
+        guard portIndex < GlueProtocol.ports.count else {
+            status = .unavailable
+            scheduleRetry()
+            return
+        }
+        status = .connecting
+        let port = NWEndpoint.Port(rawValue: GlueProtocol.ports[portIndex])!
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        let connection = NWConnection(host: "127.0.0.1", port: port, using: parameters)
+        self.connection = connection
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            MainActor.assumeIsolated {
+                guard let self, let connection, connection === self.connection else { return }
+                self.handle(state)
+            }
+        }
+        connection.start(queue: .main)
+    }
+
+    private func handle(_ state: NWConnection.State) {
+        switch state {
+        case .ready:
+            reader = GlueProtocol.FrameReader()
+            send(GlueProtocol.helloFrame)
+            receive()
+        case .waiting, .failed:
+            portIndex += 1
+            connect()
+        case .cancelled, .setup, .preparing:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    private func receive() {
+        connection?.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { [weak self, weak connection] data, _, isComplete, error in
+            MainActor.assumeIsolated {
+                guard let self, let connection, connection === self.connection else { return }
+                if let data, !data.isEmpty {
+                    guard let messages = self.reader.append(data) else {
+                        self.dropConnection()
+                        return
+                    }
+                    messages.forEach(self.handle)
+                }
+                if isComplete || error != nil {
+                    self.dropConnection()
+                } else {
+                    self.receive()
+                }
+            }
+        }
+    }
+
+    private func send(_ frame: Data) {
+        connection?.send(content: frame, completion: .contentProcessed { _ in })
+    }
+
+    private func dropConnection() {
+        disconnect()
+        guard isActive else { return }
+        status = .unavailable
+        scheduleRetry()
+    }
+
+    private func disconnect() {
+        retryWork?.cancel()
+        retryWork = nil
+        connection?.stateUpdateHandler = nil
+        connection?.cancel()
+        connection = nil
+        headphone = nil
+        deviceUID = nil
+    }
+
+    private func scheduleRetry() {
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isActive else { return }
+                self.portIndex = 0
+                self.connect()
+            }
+        }
+        retryWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    // MARK: Messages
+
+    private func handle(_ message: GlueProtocol.Message) {
+        switch GlueProtocol.MessageType(rawValue: message.type) {
+        case .setEntireTree:
+            if let root = GlueProtocol.tree(fromZlib: message.body) { load(root) }
+        case .setProperty:
+            guard deviceUID != nil, var state = headphone,
+                  let update = GlueProtocol.propertyUpdate(message.body) else { return }
+            if update.index == gainIndex, let db = update.value.double {
+                state.gainDB = db
+            } else if update.index == muteIndex, let muted = update.value.bool {
+                state.muted = muted
+            } else {
+                return
+            }
+            headphone = state
+        case .setTree:
+            // A subtree was replaced; refresh if it may belong to our device.
+            if let uid = deviceUID, let path = String(data: message.body.prefix { $0 != 0 }, encoding: .utf8),
+               path.hasPrefix("/dev/\(uid)") || path == "/dev" {
+                send(GlueProtocol.helloFrame)
+            }
+        default:
+            break
+        }
+    }
+
+    private func load(_ root: GlueProtocol.Node) {
+        let duet = root.child("dev")?.children.first { device in
+            let name = device.properties["name"]?.string ?? ""
+            let outputs = device.child("hwout")
+            return name.localizedCaseInsensitiveContains("Duet")
+                && outputs?.child("hwout1")?.properties["name"]?.string == "HP"
+        }
+        guard let duet, let hp = duet.child("hwout")?.child("hwout1"),
+              let gain = hp.properties["gain"]?.double, let muted = hp.properties["mute"]?.bool
+        else {
+            deviceUID = nil
+            headphone = nil
+            status = .unavailable
+            return
+        }
+        deviceUID = duet.type
+        gainIndex = GlueProtocol.propertyIndex("/dev/\(duet.type)/hwout/hwout1/gain")
+        muteIndex = GlueProtocol.propertyIndex("/dev/\(duet.type)/hwout/hwout1/mute")
+        headphone = OutputState(gainDB: gain, muted: muted)
+        status = .ready
+    }
+}

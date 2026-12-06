@@ -8,13 +8,27 @@ A lightweight macOS menu bar utility for the Apogee Duet 3. Click the menu bar i
 
 ## Features
 
-- **Output volume + mute**: slider and mute button that stay in sync with hardware/system changes.
-- **Input level meters**: In 1 / In 2 peak meters with peak hold and clip indicators (run only while the panel is open, so idle CPU stays at zero).
-- **Menu bar status icon**: reflects volume level, mute, and a disconnected state.
-- **Launch at Login** (via `SMAppService`).
+- **Main output (speakers)**: level slider (dB) + mute, kept in sync with hardware/system changes via public Core Audio APIs.
+- **Headphone (HP) output**: independent level slider + mute, via Apogee's local `ApogeeGlue` service (see below).
+- **Input level meters**: In 1 / In 2 peak meters with peak hold and clip indicators.
+- **Menu bar status icon**: reflects Main volume level, mute, and a disconnected state.
+- **Auto-Run** (launch at login) (via `SMAppService`).
 - Shows device name, sample rate, and connection status; hot-plug aware.
 
-It uses only public Core Audio APIs and does not depend on Apogee Control 2. Apogee-specific features (48V phantom power, Inst/Mic switching, input gain linking, DSP mixer, etc.) use a private protocol and are not supported.
+Meters and the headphone connection run only while the panel is open, so idle CPU stays at zero.
+
+### Headphone control and ApogeeGlue
+
+Core Audio exposes only one output volume on the Duet 3 (the Main/speaker output). The headphone level lives in the
+device's private control channel, which is owned by `ApogeeGlue`, a background service installed with Apogee Control 2.
+Apogee Buddy speaks Glue's local protocol (reverse-engineered for interoperability; see
+[GlueProtocol.swift](Sources/ApogeeBuddy/GlueProtocol.swift)) over `127.0.0.1` and only reads the device state and
+writes the headphone `gain`/`mute` properties, with gain clamped to −64…0 dB.
+
+- If Apogee's software isn't installed or Glue isn't running, the HP row is disabled; Main still works.
+- A future Apogee software or firmware update could change this protocol.
+
+Other Apogee-specific features (48V phantom power, Inst/Mic switching, input gain, DSP mixer, etc.) are not supported.
 
 ## Build
 
@@ -23,6 +37,7 @@ Requires macOS 13+ and the Swift toolchain (Command Line Tools are enough).
 ```bash
 scripts/build-app.sh            # outputs build/Apogee Buddy.app (universal arm64 + x86_64, ad-hoc signed)
 scripts/build-app.sh --install  # also copies it to /Applications and launches it
+swift test                      # protocol unit tests
 ```
 
 The first time the panel opens, macOS asks for microphone permission. It is only used for the input meters; audio is never recorded.

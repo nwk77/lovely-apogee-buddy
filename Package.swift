@@ -8,6 +8,11 @@ let package = Package(
         .executableTarget(
             name: "ApogeeBuddy",
             path: "Sources/ApogeeBuddy"
-        )
+        ),
+        .testTarget(
+            name: "ApogeeBuddyTests",
+            dependencies: ["ApogeeBuddy"],
+            path: "Tests/ApogeeBuddyTests"
+        ),
     ]
 )

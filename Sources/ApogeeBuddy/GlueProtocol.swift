@@ -1,0 +1,304 @@
+import Compression
+import Foundation
+
+/// Wire format used by Apogee's ApogeeGlue daemon (reverse-engineered from Apogee Control 2).
+///
+/// Transport: JUCE InterprocessConnection over localhost TCP — each frame is
+/// `[magic u32 LE][length u32 LE][payload]`. A payload holds one or more
+/// "ValueTreeSyncProtocol" messages:
+/// `[flags|type][size (1/2/4 bytes LE)][crc8(header)][body][crc8(body)]`.
+enum GlueProtocol {
+    static let ports: [UInt16] = [53435, 61367, 4677, 24110, 36218, 18140, 6414]
+    static let frameMagic: UInt32 = 0xF2B4_9E2C
+    static let maxFrameSize = 16 << 20
+
+    enum MessageType: UInt8 {
+        case getEntireTree = 1
+        case setTree = 2
+        case setProperty = 3
+        case setEntireTree = 6
+    }
+
+    enum ValueTag: UInt8 {
+        case int32 = 1
+        case bool = 3
+        case double = 4
+        case string = 5
+    }
+
+    struct Message {
+        let type: UInt8
+        let body: Data
+    }
+
+    // MARK: Encoding
+
+    static func crc8<S: Sequence>(_ bytes: S) -> UInt8 where S.Element == UInt8 {
+        var crc: UInt8 = 0
+        for byte in bytes {
+            crc ^= byte
+            for _ in 0..<8 { crc = crc & 0x80 != 0 ? (crc << 1) ^ 0x07 : crc << 1 }
+        }
+        return crc
+    }
+
+    static func message(_ type: MessageType, body: Data = Data(), transmit: Bool = false) -> Data {
+        var header = Data()
+        let flags: UInt8 = transmit ? 0x20 : 0
+        switch body.count {
+        case ..<0x100:
+            header.append(flags | type.rawValue)
+            header.append(UInt8(body.count))
+        case ..<0x10000:
+            header.append(0x40 | flags | type.rawValue)
+            header.append(contentsOf: withUnsafeBytes(of: UInt16(body.count).littleEndian, Array.init))
+        default:
+            header.append(0x80 | flags | type.rawValue)
+            header.append(contentsOf: withUnsafeBytes(of: UInt32(body.count).littleEndian, Array.init))
+        }
+        var out = header
+        out.append(crc8(header))
+        out.append(body)
+        out.append(crc8(body))
+        return out
+    }
+
+    static func frame(_ payload: Data) -> Data {
+        var out = Data()
+        out.append(contentsOf: withUnsafeBytes(of: frameMagic.littleEndian, Array.init))
+        out.append(contentsOf: withUnsafeBytes(of: UInt32(payload.count).littleEndian, Array.init))
+        out.append(payload)
+        return out
+    }
+
+    static var helloFrame: Data { frame(message(.getEntireTree, transmit: true)) }
+
+    static func setPropertyFrame(path: String, double value: Double) -> Data {
+        var body = Data([ValueTag.double.rawValue])
+        body.append(contentsOf: withUnsafeBytes(of: propertyIndex(path).littleEndian, Array.init))
+        body.append(contentsOf: withUnsafeBytes(of: value.bitPattern.littleEndian, Array.init))
+        return frame(message(.setProperty, body: body))
+    }
+
+    static func setPropertyFrame(path: String, bool value: Bool) -> Data {
+        var body = Data([ValueTag.bool.rawValue])
+        body.append(contentsOf: withUnsafeBytes(of: propertyIndex(path).littleEndian, Array.init))
+        body.append(value ? 1 : 0)
+        return frame(message(.setProperty, body: body))
+    }
+
+    /// Properties are addressed by juce::String::hashCode() of their path, e.g. "/dev/<uid>/hwout/hwout1/gain".
+    static func propertyIndex(_ path: String) -> UInt32 {
+        var hash: UInt32 = 0
+        for scalar in path.unicodeScalars { hash = hash &* 31 &+ scalar.value }
+        return hash
+    }
+
+    // MARK: Decoding
+
+    /// Splits a byte stream into messages; returns nil if the stream is corrupt.
+    struct FrameReader {
+        private var buffer = Data()
+
+        mutating func append(_ data: Data) -> [Message]? {
+            buffer.append(data)
+            var messages: [Message] = []
+            while buffer.count >= 8 {
+                let base = buffer.startIndex
+                guard buffer.uint32(at: base) == frameMagic else { return nil }
+                let length = Int(buffer.uint32(at: base + 4))
+                guard length <= maxFrameSize else { return nil }
+                guard buffer.count >= 8 + length else { break }
+                let payload = buffer.subdata(in: (base + 8)..<(base + 8 + length))
+                buffer.removeSubrange(base..<(base + 8 + length))
+                guard let decoded = GlueProtocol.messages(in: payload) else { return nil }
+                messages += decoded
+            }
+            return messages
+        }
+    }
+
+    static func messages(in payload: Data) -> [Message]? {
+        let bytes = [UInt8](payload)
+        var offset = 0
+        var result: [Message] = []
+        while offset < bytes.count {
+            let first = bytes[offset]
+            let sizeLength: Int
+            switch first & 0xC0 {
+            case 0x00: sizeLength = 1
+            case 0x40: sizeLength = 2
+            case 0x80: sizeLength = 4
+            default: return nil
+            }
+            guard offset + 1 + sizeLength < bytes.count else { return nil }
+            var size = 0
+            for i in 0..<sizeLength { size |= Int(bytes[offset + 1 + i]) << (8 * i) }
+            let headerEnd = offset + 1 + sizeLength
+            let bodyStart = headerEnd + 1
+            guard bodyStart + size < bytes.count,
+                  bytes[headerEnd] == crc8(bytes[offset..<headerEnd]),
+                  bytes[bodyStart + size] == crc8(bytes[bodyStart..<(bodyStart + size)])
+            else { return nil }
+            result.append(Message(type: first & 0x1F, body: Data(bytes[bodyStart..<(bodyStart + size)])))
+            offset = bodyStart + size + 1
+        }
+        return result
+    }
+
+    enum Value: Equatable {
+        case int(Int64), bool(Bool), double(Double), string(String), other
+
+        var double: Double? {
+            switch self {
+            case .double(let v): return v
+            case .int(let v): return Double(v)
+            default: return nil
+            }
+        }
+
+        var bool: Bool? {
+            switch self {
+            case .bool(let v): return v
+            case .int(let v): return v != 0
+            default: return nil
+            }
+        }
+
+        var string: String? { if case .string(let s) = self { return s } else { return nil } }
+    }
+
+    /// Decodes a setProperty body: `[tag][index u32 LE][value]`.
+    static func propertyUpdate(_ body: Data) -> (index: UInt32, value: Value)? {
+        let bytes = [UInt8](body)
+        guard bytes.count >= 5 else { return nil }
+        let index = UInt32(bytes[1]) | UInt32(bytes[2]) << 8 | UInt32(bytes[3]) << 16 | UInt32(bytes[4]) << 24
+        let raw = bytes[5...]
+        switch ValueTag(rawValue: bytes[0]) {
+        case .double where raw.count >= 8:
+            let bits = raw.prefix(8).enumerated().reduce(UInt64(0)) { $0 | UInt64($1.element) << (8 * $1.offset) }
+            return (index, .double(Double(bitPattern: bits)))
+        case .bool where raw.count >= 1:
+            return (index, .bool(raw.first != 0))
+        case .int32 where raw.count >= 4:
+            let bits = raw.prefix(4).enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * $1.offset) }
+            return (index, .int(Int64(Int32(bitPattern: bits))))
+        default:
+            return (index, .other)
+        }
+    }
+
+    // MARK: JUCE ValueTree (binary + zlib)
+
+    struct Node {
+        var type: String
+        var properties: [String: Value]
+        var children: [Node]
+
+        func child(_ type: String) -> Node? { children.first { $0.type == type } }
+    }
+
+    static func tree(fromZlib data: Data) -> Node? {
+        guard let raw = inflate(zlib: data) else { return nil }
+        var reader = TreeReader(bytes: [UInt8](raw))
+        return reader.node()
+    }
+
+    private struct TreeReader {
+        let bytes: [UInt8]
+        var offset = 0
+        var depth = 0
+
+        mutating func node() -> Node? {
+            depth += 1
+            defer { depth -= 1 }
+            guard depth < 64, let type = cString(), let propertyCount = compressedInt(), propertyCount >= 0 else { return nil }
+            var properties: [String: Value] = [:]
+            for _ in 0..<propertyCount {
+                guard let name = cString(), let value = variant() else { return nil }
+                properties[name] = value
+            }
+            guard let childCount = compressedInt(), childCount >= 0 else { return nil }
+            var children: [Node] = []
+            for _ in 0..<childCount {
+                guard let child = node() else { return nil }
+                children.append(child)
+            }
+            return Node(type: type, properties: properties, children: children)
+        }
+
+        private mutating func cString() -> String? {
+            guard let end = bytes[offset...].firstIndex(of: 0) else { return nil }
+            defer { offset = end + 1 }
+            return String(decoding: bytes[offset..<end], as: UTF8.self)
+        }
+
+        private mutating func compressedInt() -> Int? {
+            guard offset < bytes.count else { return nil }
+            let header = bytes[offset]
+            let count = Int(header & 0x7F)
+            guard count <= 4, offset + 1 + count <= bytes.count else { return nil }
+            var value = 0
+            for i in 0..<count { value |= Int(bytes[offset + 1 + i]) << (8 * i) }
+            offset += 1 + count
+            return header & 0x80 != 0 ? -value : value
+        }
+
+        private mutating func variant() -> Value? {
+            guard let size = compressedInt(), size >= 0, offset + size <= bytes.count else { return nil }
+            defer { offset += size }
+            guard size > 0 else { return .other }
+            let data = bytes[(offset + 1)..<(offset + size)]
+            func le(_ n: Int) -> UInt64? {
+                guard data.count >= n else { return nil }
+                return data.prefix(n).enumerated().reduce(UInt64(0)) { $0 | UInt64($1.element) << (8 * $1.offset) }
+            }
+            switch bytes[offset] {
+            case 1: return le(4).map { .int(Int64(Int32(truncatingIfNeeded: $0))) } ?? .other
+            case 2: return .bool(true)
+            case 3: return .bool(false)
+            case 4: return le(8).map { .double(Double(bitPattern: $0)) } ?? .other
+            case 5: return .string(String(decoding: data.prefix { $0 != 0 }, as: UTF8.self))
+            case 6: return le(8).map { .int(Int64(bitPattern: $0)) } ?? .other
+            default: return .other
+            }
+        }
+    }
+
+    /// Inflates a zlib stream (2-byte header + raw deflate + adler32) using the Compression framework.
+    static func inflate(zlib data: Data) -> Data? {
+        guard data.count > 6, data[data.startIndex] & 0x0F == 8 else { return nil }
+        let deflate = data.subdata(in: (data.startIndex + 2)..<data.endIndex)
+        let stream = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
+        defer { stream.deallocate() }
+        guard compression_stream_init(stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else { return nil }
+        defer { compression_stream_destroy(stream) }
+        let chunk = 64 * 1024
+        let output = UnsafeMutablePointer<UInt8>.allocate(capacity: chunk)
+        defer { output.deallocate() }
+        var result = Data()
+        return deflate.withUnsafeBytes { (input: UnsafeRawBufferPointer) -> Data? in
+            guard let base = input.bindMemory(to: UInt8.self).baseAddress else { return nil }
+            stream.pointee.src_ptr = base
+            stream.pointee.src_size = input.count
+            while true {
+                stream.pointee.dst_ptr = output
+                stream.pointee.dst_size = chunk
+                let status = compression_stream_process(stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                result.append(output, count: chunk - stream.pointee.dst_size)
+                guard result.count <= maxFrameSize * 4 else { return nil }
+                switch status {
+                case COMPRESSION_STATUS_END: return result
+                case COMPRESSION_STATUS_OK: continue
+                default: return nil
+                }
+            }
+        }
+    }
+}
+
+private extension Data {
+    func uint32(at index: Index) -> UInt32 {
+        (0..<4).reduce(UInt32(0)) { $0 | UInt32(self[index + $1]) << (8 * $1) }
+    }
+}

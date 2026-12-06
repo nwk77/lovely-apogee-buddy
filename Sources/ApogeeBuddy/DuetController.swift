@@ -11,6 +11,7 @@ final class DuetController: ObservableObject {
     @Published private(set) var volume: Float = 0
     @Published private(set) var volumeDB: Float = 0
     @Published private(set) var isMuted = false
+    @Published private(set) var volumeRangeDB: ClosedRange<Float> = -64...0
     @Published private(set) var canSetVolume = false
     @Published private(set) var canMute = false
 
@@ -48,12 +49,12 @@ final class DuetController: ObservableObject {
         }
     }
 
-    func setVolume(_ value: Float) {
+    func setVolumeDB(_ value: Float) {
         guard let id = deviceID, canSetVolume else { return }
-        let clamped = min(max(value, 0), 1)
-        volume = clamped
-        CA.set(id, outVolumeScalar, Float32(clamped))
-        if isMuted, clamped > 0, canMute { CA.set(id, outMute, UInt32(0)) }
+        let clamped = min(max(value, volumeRangeDB.lowerBound), volumeRangeDB.upperBound)
+        volumeDB = clamped
+        CA.set(id, outVolumeDB, Float32(clamped))
+        if isMuted, canMute { CA.set(id, outMute, UInt32(0)) }
         reloadValues()
     }
 
@@ -92,7 +93,11 @@ final class DuetController: ObservableObject {
             return
         }
         name = CA.string(id, kAudioObjectPropertyName) ?? "Duet"
-        canSetVolume = CA.isSettable(id, outVolumeScalar)
+        canSetVolume = CA.isSettable(id, outVolumeDB)
+        let rangeAddress = CA.address(kAudioDevicePropertyVolumeRangeDecibels, kAudioObjectPropertyScopeOutput)
+        if let range = CA.get(id, rangeAddress, initial: AudioValueRange()), range.mMinimum < range.mMaximum {
+            volumeRangeDB = Float(range.mMinimum)...Float(range.mMaximum)
+        }
         canMute = CA.isSettable(id, outMute)
         for addr in [outVolumeScalar, outMute, nominalRate, streamConfigIn] where CA.has(id, addr) {
             addDeviceListener(id, addr)

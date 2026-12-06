@@ -5,6 +5,7 @@ struct PanelView: View {
     @EnvironmentObject private var duet: DuetController
     @EnvironmentObject private var meters: MeterModel
     @EnvironmentObject private var loginItem: LoginItem
+    @EnvironmentObject private var glue: GlueClient
     @State private var isVisible = false
 
     var body: some View {
@@ -26,21 +27,28 @@ struct PanelView: View {
         }
         .padding(14)
         .frame(width: 300)
-        .background(WindowVisibilityObserver { isVisible = $0 })
-        .onChange(of: isVisible) { visible in
+        // SwiftUI defers view updates (incl. onChange) while the panel is hidden, so
+        // start/stop live work directly from the window-visibility callback.
+        .background(WindowVisibilityObserver { visible in
+            isVisible = visible
             if visible {
                 duet.reloadValues()
                 loginItem.refresh()
             }
-            syncMeters()
-        }
-        .onChange(of: duet.deviceID) { _ in syncMeters() }
-        .onChange(of: duet.inputChannels) { _ in syncMeters() }
-        .onAppear { syncMeters() }
+            applyActivity(visible: visible)
+        })
+        .onChange(of: duet.deviceID) { _ in syncActivity() }
+        .onChange(of: duet.inputChannels) { _ in syncActivity() }
     }
 
-    private func syncMeters() {
-        meters.update(device: duet.deviceID, channelCount: duet.inputChannels, visible: isVisible)
+    private func applyActivity(visible: Bool) {
+        meters.update(device: duet.deviceID, channelCount: duet.inputChannels, visible: visible)
+        glue.setActive(visible && duet.isConnected)
+    }
+
+    private func syncActivity() {
+        // Deferred so model changes are never published from inside a SwiftUI view update.
+        DispatchQueue.main.async { [isVisible] in applyActivity(visible: isVisible) }
     }
 
     private var header: some View {
@@ -64,28 +72,39 @@ struct PanelView: View {
 
     private var outputSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionLabel("Output")
-            HStack(spacing: 8) {
-                Button(action: duet.toggleMute) {
-                    Image(systemName: duet.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .frame(width: 20)
-                        .foregroundStyle(duet.isMuted ? Color.red : Color.primary)
-                }
-                .buttonStyle(.borderless)
-                .disabled(!duet.canMute)
-                .help(duet.isMuted ? "Unmute" : "Mute")
-
-                Slider(value: Binding(
-                    get: { Double(duet.volume) },
-                    set: { duet.setVolume(Float($0)) }
-                ), in: 0...1)
-                .controlSize(.small)
-                .disabled(!duet.canSetVolume)
-
-                Text(duet.isMuted ? "Muted" : String(format: "%.1f dB", duet.volumeDB))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 58, alignment: .trailing)
+            SectionLabel("Outputs")
+            OutputRow(
+                label: "Main",
+                icon: "hifispeaker",
+                gainDB: Double(duet.volumeDB),
+                range: Double(duet.volumeRangeDB.lowerBound)...Double(duet.volumeRangeDB.upperBound),
+                muted: duet.isMuted,
+                canMute: duet.canMute,
+                canSetGain: duet.canSetVolume,
+                onMute: duet.toggleMute,
+                onGain: { duet.setVolumeDB(Float($0)) }
+            )
+            if let hp = glue.headphone, glue.status == .ready {
+                OutputRow(
+                    label: "HP",
+                    icon: "headphones",
+                    gainDB: hp.gainDB,
+                    range: GlueClient.gainRange,
+                    muted: hp.muted,
+                    canMute: true,
+                    canSetGain: true,
+                    onMute: glue.toggleHeadphoneMute,
+                    onGain: glue.setHeadphoneGain
+                )
+            } else {
+                OutputRow(
+                    label: "HP", icon: "headphones", gainDB: GlueClient.gainRange.lowerBound,
+                    range: GlueClient.gainRange, muted: false, canMute: false, canSetGain: false,
+                    onMute: {}, onGain: { _ in }
+                )
+                .help(glue.status == .unavailable
+                      ? "Headphone control needs Apogee's background service (installed with Apogee Control 2)."
+                      : "Connecting…")
             }
         }
     }
@@ -93,7 +112,7 @@ struct PanelView: View {
     @ViewBuilder
     private var inputSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionLabel("Input Levels")
+            SectionLabel("Inputs")
             switch meters.access {
             case .denied:
                 VStack(alignment: .leading, spacing: 4) {
@@ -123,11 +142,17 @@ struct PanelView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Toggle("Launch at Login", isOn: Binding(
-                get: { loginItem.isEnabled },
-                set: { loginItem.set($0) }
-            ))
-            .toggleStyle(.checkbox)
+            HStack {
+                Toggle("Auto-Run", isOn: Binding(
+                    get: { loginItem.isEnabled },
+                    set: { loginItem.set($0) }
+                ))
+                .toggleStyle(.checkbox)
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }
+                    .keyboardShortcut("q")
+                    .controlSize(.small)
+            }
             if loginItem.needsApproval {
                 Button("Approve in Login Items Settings…", action: loginItem.openSettings)
                     .buttonStyle(.link)
@@ -136,18 +161,54 @@ struct PanelView: View {
             if let error = loginItem.lastError {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
-            HStack {
-                Spacer()
-                Button("Quit Apogee Buddy") { NSApp.terminate(nil) }
-                    .keyboardShortcut("q")
-                    .controlSize(.small)
-            }
         }
     }
 
     private static func formatRate(_ rate: Double) -> String {
         let khz = rate / 1000
         return khz.rounded() == khz ? "\(Int(khz)) kHz" : String(format: "%.1f kHz", khz)
+    }
+}
+
+private struct OutputRow: View {
+    let label: String
+    let icon: String
+    let gainDB: Double
+    let range: ClosedRange<Double>
+    let muted: Bool
+    let canMute: Bool
+    let canSetGain: Bool
+    let onMute: () -> Void
+    let onGain: (Double) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: onMute) {
+                Image(systemName: muted ? "speaker.slash.fill" : icon)
+                    .frame(width: 18)
+                    .foregroundStyle(muted ? Color.red : Color.primary)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!canMute)
+            .help(muted ? "Unmute \(label)" : "Mute \(label)")
+            .accessibilityLabel(muted ? "Unmute \(label)" : "Mute \(label)")
+
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 42, alignment: .leading)
+
+            // Quantised to whole dB in the setter; `step:` would draw tick marks on the slider.
+            Slider(value: Binding(get: { gainDB }, set: { let step = $0.rounded(); if step != gainDB { onGain(step) } }), in: range)
+                .controlSize(.small)
+                .disabled(!canSetGain)
+                .accessibilityLabel("\(label) level")
+
+            Text(!canSetGain ? "—" : muted ? "Muted" : "\(Int(gainDB.rounded())) dB")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 52, alignment: .trailing)
+        }
     }
 }
 
