@@ -148,7 +148,7 @@ struct PanelView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                InputMeters(levels: meters.levels, kinds: glue.inputKinds)
+                InputMeters(levels: meters.levels, kinds: glue.inputKinds, glueUnavailable: glue.status == .unavailable)
                 MeterScale()
             }
         }
@@ -267,10 +267,18 @@ private struct LevelSlider: View {
 private struct InputMeters: View {
     @ObservedObject var levels: MeterLevels
     let kinds: [GlueProtocol.InputKind]
+    let glueUnavailable: Bool
+
+    /// nil = not known yet: leave the icon blank rather than guess, so it never flips from a wrong icon.
+    /// Without Apogee's service the setting can't be read at all, so fall back to the mic icon.
+    private func kind(at index: Int) -> GlueProtocol.InputKind? {
+        if index < kinds.count { return kinds[index] }
+        return glueUnavailable ? .unknown : nil
+    }
 
     var body: some View {
         ForEach(Array(levels.snapshot.inputs.enumerated()), id: \.offset) { index, reading in
-            MeterRow(label: "IN \(index + 1)", kind: index < kinds.count ? kinds[index] : .unknown, reading: reading)
+            MeterRow(label: "IN \(index + 1)", kind: kind(at: index), reading: reading)
         }
     }
 }
@@ -288,13 +296,14 @@ private struct SectionLabel: View {
 /// Icon for an input's analog level setting, tinted like the SF Symbols used for the outputs.
 /// All three use template images from the app bundle, with an SF Symbol as fallback.
 private struct InputIcon: View {
-    let kind: GlueProtocol.InputKind
+    let kind: GlueProtocol.InputKind?
 
     var body: some View {
         switch kind {
         case .instrument: bundled("InputIconInst", fallback: "guitars")
         case .mic, .unknown: bundled("InputIconMic", fallback: "mic")
         case .line: bundled("InputIconLine", fallback: "cable.connector")
+        case nil: Color.clear
         }
     }
 
@@ -312,7 +321,7 @@ private struct InputIcon: View {
 
 private struct MeterRow: View {
     let label: String
-    let kind: GlueProtocol.InputKind
+    let kind: GlueProtocol.InputKind?
     let reading: MeterReading
 
     var body: some View {

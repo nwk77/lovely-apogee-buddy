@@ -148,7 +148,8 @@ final class GlueClient: ObservableObject {
         connection?.cancel()
         connection = nil
         headphone = nil
-        inputKinds = []
+        // inputKinds is kept on purpose: it is the last known setting, shown immediately when the panel
+        // reopens until fresh values arrive, so the icons don't flicker through a placeholder.
         deviceUID = nil
     }
 
