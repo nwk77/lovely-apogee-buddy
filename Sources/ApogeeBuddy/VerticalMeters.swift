@@ -75,7 +75,7 @@ private struct InputColumn: View {
                 .frame(width: Layout.iconWidth, height: VerticalLayout.iconRowHeight)
             Text("IN \(index + 1)")
                 .font(.caption)
-                .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
+                .foregroundStyle(isActive ? Color.activeChannel : Color.secondary)
                 .frame(height: VerticalLayout.labelHeight)
         }
         .frame(width: VerticalLayout.columnWidth)
@@ -103,7 +103,7 @@ private struct OutputColumn: View {
             Button(action: channel.onMute) {
                 Image(systemName: channel.muted ? "speaker.slash.fill" : channel.icon)
                     .frame(width: Layout.iconWidth, height: VerticalLayout.iconRowHeight)
-                    .foregroundStyle(channel.muted ? Color.red : channel.isActive ? Color.accentColor : Color.primary)
+                    .foregroundStyle(channel.muted ? Color.red : channel.isActive ? Color.activeChannel : Color.primary)
             }
             .buttonStyle(.borderless)
             .disabled(!channel.canMute)
@@ -112,7 +112,7 @@ private struct OutputColumn: View {
 
             Text(channel.label)
                 .font(.caption)
-                .foregroundStyle(channel.isActive ? Color.accentColor : Color.secondary)
+                .foregroundStyle(channel.isActive ? Color.activeChannel : Color.secondary)
                 .frame(height: VerticalLayout.labelHeight)
         }
         .frame(width: VerticalLayout.columnWidth)

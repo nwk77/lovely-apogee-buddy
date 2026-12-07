@@ -59,6 +59,16 @@ struct MicrophonePermissionNotice: View {
     }
 }
 
+extension Color {
+    /// Colour of the channel the hardware knob controls. The plain accent colour is too faint for small text and
+    /// icons on a light panel, so it is darkened there; on a dark panel the accent colour is used as is.
+    static let activeChannel = Color(nsColor: NSColor(name: nil) { appearance in
+        let accent = NSColor.controlAccentColor
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark ? accent : (accent.blended(withFraction: 0.4, of: .black) ?? accent)
+    })
+}
+
 /// Geometry shared by the input and output columns.
 enum Layout {
     static let panelPadding: CGFloat = 12
@@ -233,7 +243,7 @@ struct InputIcon: View {
     let kind: GlueProtocol.InputKind?
     var isActive = false
 
-    private var tint: Color { isActive ? .accentColor : .primary }
+    private var tint: Color { isActive ? .activeChannel : .primary }
 
     var body: some View {
         switch kind {
