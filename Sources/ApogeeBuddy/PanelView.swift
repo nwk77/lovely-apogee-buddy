@@ -149,8 +149,8 @@ struct PanelView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "hifispeaker.fill")
-                .foregroundStyle(.secondary)
+            DeviceIcon()
+                .frame(width: Layout.iconWidth)
             Text(duet.isConnected ? duet.name : "Duet")
                 .font(.headline)
             Spacer()
@@ -335,6 +335,21 @@ private struct InputMeters: View {
 
 /// Icon for an input's analog level setting, tinted like the SF Symbols used for the outputs.
 /// All three use template images from the app bundle, with an SF Symbol as fallback.
+/// The Duet 3 mark shown in the header: a template image from the app bundle (tinted like the other icons),
+/// with an SF Symbol as fallback.
+private struct DeviceIcon: View {
+    var body: some View {
+        if let image = NSImage(named: "Duet3Icon") {
+            Image(nsImage: image)
+                .renderingMode(.template)
+                .foregroundStyle(.secondary)
+        } else {
+            Image(systemName: "hifispeaker.fill")
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct InputIcon: View {
     let kind: GlueProtocol.InputKind?
     var isActive = false
