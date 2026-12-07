@@ -105,6 +105,22 @@ final class MeterLevels: ObservableObject {
     @Published fileprivate(set) var snapshot = Snapshot()
 }
 
+/// Which LEDs of the menu bar icon's SP meter are lit. Published only when the quantised state changes,
+/// so the icon is redrawn a few times a second at most.
+struct IconLEDs: Hashable {
+    static let levelCount = 2
+    /// Lit level LEDs per channel, counted from the bottom (0...levelCount).
+    var left = 0
+    var right = 0
+    var leftOver = false
+    var rightOver = false
+}
+
+@MainActor
+final class IconMeterState: ObservableObject {
+    @Published fileprivate(set) var leds = IconLEDs()
+}
+
 @MainActor
 final class MeterModel: ObservableObject {
     enum Access { case unknown, granted, denied }
@@ -116,8 +132,15 @@ final class MeterModel: ObservableObject {
     private static let holdSeconds: TimeInterval = 1.5
     private static let clipSeconds: TimeInterval = 2
     private static let clipDB: Float = -0.1
+    /// Level (dBFS) at which each level LED of the icon meter lights.
+    private static let ledThresholds: [Float] = [-30, -12]
+    private static let iconOverSeconds: TimeInterval = 1.5
+    /// Tick rates: full rate while the panel is open, a light one while only the icon shows levels.
+    private static let panelInterval: TimeInterval = 1.0 / 30
+    private static let iconInterval: TimeInterval = 1.0 / 12
 
     let levels = MeterLevels()
+    let icon = IconMeterState()
     private var channels: [MeterReading] = []
     private var outputs: [GlueProtocol.StereoLevel] = []
     @Published private(set) var access: Access = .unknown
@@ -133,6 +156,9 @@ final class MeterModel: ObservableObject {
     private var visible = false
     private var glueStatus: GlueClient.Status = .idle
     private var glueFrame = GlueProtocol.MeterFrame(inputs: [], outputs: [])
+    /// Highest output level received since the last tick, so short peaks aren't lost at the slower icon rate.
+    private var pendingOutputPeaks: [GlueProtocol.StereoLevel] = []
+    private var iconOverUntil = [Date.distantPast, Date.distantPast]
 
     init() {
         access = Self.currentAccess()
@@ -141,28 +167,48 @@ final class MeterModel: ObservableObject {
     /// True only when the microphone fallback is needed and the user has not allowed it.
     var blockedByPermission: Bool { source == .tap && access == .denied }
 
-    func update(device: AudioObjectID?, channelCount: Int, visible: Bool, glue: GlueClient.Status) {
-        let changed = device != self.device || visible != self.visible || glue != glueStatus
+    /// Levels are metered whenever the Duet is connected (the menu bar icon shows SP);
+    /// the microphone fallback and the full tick rate are only used while the panel is open.
+    func update(device: AudioObjectID?, channelCount: Int, glue: GlueClient.Status) {
+        let changed = device != self.device || glue != glueStatus
         self.device = device
-        self.visible = visible
         glueStatus = glue
         resize(to: channelCount)
         if changed { reconfigure() }
     }
 
+    func setPanelVisible(_ visible: Bool) {
+        guard visible != self.visible else { return }
+        self.visible = visible
+        if source == .glue, timer != nil {
+            // Same source: only the tick rate changes, so the levels don't reset.
+            timer?.invalidate()
+            startTimer()
+        } else {
+            reconfigure()
+        }
+    }
+
     func ingestGlue(_ frame: GlueProtocol.MeterFrame) {
         glueFrame = frame
+        if pendingOutputPeaks.count != frame.outputs.count { pendingOutputPeaks = frame.outputs }
+        for (i, level) in frame.outputs.enumerated() {
+            pendingOutputPeaks[i] = GlueProtocol.StereoLevel(
+                left: max(pendingOutputPeaks[i].left, level.left),
+                right: max(pendingOutputPeaks[i].right, level.right))
+        }
     }
 
     private func reconfigure() {
         stop()
-        guard visible, let device else { return }
+        guard let device else { return }
         switch glueStatus {
         case .ready:
             source = .glue
             failed = false
             startTimer()
         case .unavailable:
+            guard visible else { return }
             source = .tap
             startTap(device)
         case .idle, .connecting:
@@ -192,7 +238,7 @@ final class MeterModel: ObservableObject {
 
     private func startTimer() {
         lastTick = Date()
-        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: visible ? Self.panelInterval : Self.iconInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -207,10 +253,13 @@ final class MeterModel: ObservableObject {
         glueFrame = GlueProtocol.MeterFrame(inputs: [], outputs: [])
         channels = channels.map { _ in MeterReading() }
         outputs = []
+        pendingOutputPeaks = []
         publish()
     }
 
     private func publish() {
+        let leds = iconLEDs()
+        if leds != icon.leds { icon.leds = leds }
         let next = MeterLevels.Snapshot(inputs: channels, outputs: outputs)
         if next != levels.snapshot { levels.snapshot = next }
     }
@@ -252,21 +301,36 @@ final class MeterModel: ObservableObject {
             next[i] = reading
         }
         channels = next
-        if source == .glue { tickOutputs(dt: dt) }
+        if source == .glue { tickOutputs(dt: dt, now: now) }
         publish()
     }
 
-    private func tickOutputs(dt: Float) {
+    private func tickOutputs(dt: Float, now: Date) {
         let floor = Self.floorDB
         let fall = Self.fallRateDBPerSecond * dt
         func smoothed(_ raw: Float, _ previous: Float) -> Float {
             let db = raw.isNaN ? floor : min(max(raw, floor), 0)
             return max(db, previous - fall)
         }
-        outputs = glueFrame.outputs.enumerated().map { index, raw in
+        if let sp = pendingOutputPeaks.first {
+            for (i, raw) in [sp.left, sp.right].enumerated() where raw >= Self.clipDB {
+                iconOverUntil[i] = now.addingTimeInterval(Self.iconOverSeconds)
+            }
+        }
+        let peaks = pendingOutputPeaks.isEmpty ? glueFrame.outputs : pendingOutputPeaks
+        pendingOutputPeaks = []
+        outputs = peaks.enumerated().map { index, raw in
             let previous = index < outputs.count ? outputs[index] : GlueProtocol.StereoLevel(left: floor, right: floor)
             return GlueProtocol.StereoLevel(left: smoothed(raw.left, previous.left), right: smoothed(raw.right, previous.right))
         }
+    }
+
+    private func iconLEDs() -> IconLEDs {
+        guard source == .glue, let sp = outputs.first else { return IconLEDs() }
+        func lit(_ db: Float) -> Int { Self.ledThresholds.filter { db >= $0 }.count }
+        let now = Date()
+        return IconLEDs(left: lit(sp.left), right: lit(sp.right),
+                        leftOver: now < iconOverUntil[0], rightOver: now < iconOverUntil[1])
     }
 
     private static func currentAccess() -> Access {

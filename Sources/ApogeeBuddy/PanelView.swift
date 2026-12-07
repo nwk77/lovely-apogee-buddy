@@ -84,7 +84,6 @@ struct PanelView: View {
     @EnvironmentObject private var meters: MeterModel
     @EnvironmentObject private var loginItem: LoginItem
     @EnvironmentObject private var glue: GlueClient
-    @State private var isVisible = false
     @AppStorage("panelLayout") private var layout: PanelLayout = .horizontal
 
     var body: some View {
@@ -122,9 +121,8 @@ struct PanelView: View {
         .padding(Layout.panelPadding)
         .frame(width: layout == .vertical ? VerticalLayout.panelWidth : Layout.panelWidth)
         // SwiftUI defers view updates (incl. onChange) while the panel is hidden, so
-        // start/stop live work directly from the window-visibility callback.
+        // panel visibility is applied directly from the window-visibility callback.
         .background(WindowVisibilityObserver { visible in
-            isVisible = visible
             if visible {
                 duet.reloadValues()
                 loginItem.refresh()
@@ -137,14 +135,13 @@ struct PanelView: View {
     }
 
     private func applyActivity(visible: Bool) {
-        glue.onMeterLevels = { [weak meters] in meters?.ingestGlue($0) }
-        glue.setActive(visible && duet.isConnected)
-        meters.update(device: duet.deviceID, channelCount: duet.inputChannels, visible: visible, glue: glue.status)
+        meters.setPanelVisible(visible)
+        LiveActivity.sync(duet: duet, glue: glue, meters: meters)
     }
 
     private func syncActivity() {
         // Deferred so model changes are never published from inside a SwiftUI view update.
-        DispatchQueue.main.async { [isVisible] in applyActivity(visible: isVisible) }
+        DispatchQueue.main.async { LiveActivity.sync(duet: duet, glue: glue, meters: meters) }
     }
 
     private var header: some View {

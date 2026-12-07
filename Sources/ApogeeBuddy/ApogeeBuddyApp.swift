@@ -15,9 +15,30 @@ struct ApogeeBuddyApp: App {
                 .environmentObject(loginItem)
                 .environmentObject(glue)
         } label: {
-            Image(nsImage: MenuBarIcon.image(for: duet.iconState))
-                .accessibilityLabel(duet.isConnected ? "\(duet.name)" : "Duet not connected")
+            MenuBarLabel(duet: duet, glue: glue, meters: meters, icon: meters.icon)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// The menu bar icon. It is always on screen, so it also keeps the meters running while the panel is closed.
+private struct MenuBarLabel: View {
+    @ObservedObject var duet: DuetController
+    @ObservedObject var glue: GlueClient
+    let meters: MeterModel
+    @ObservedObject var icon: IconMeterState
+
+    var body: some View {
+        Image(nsImage: MenuBarIcon.image(for: duet.iconState, leds: icon.leds))
+            .accessibilityLabel(duet.isConnected ? "\(duet.name)" : "Duet not connected")
+            .onAppear(perform: sync)
+            .onChange(of: duet.deviceID) { _ in sync() }
+            .onChange(of: duet.inputChannels) { _ in sync() }
+            .onChange(of: glue.status) { _ in sync() }
+    }
+
+    private func sync() {
+        // Deferred so model changes are never published from inside a SwiftUI view update.
+        DispatchQueue.main.async { LiveActivity.sync(duet: duet, glue: glue, meters: meters) }
     }
 }

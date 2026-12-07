@@ -1,42 +1,59 @@
 import AppKit
-/// Menu bar icon: the Duet 3 mark (same design as the panel header) drawn as vector art in a template image,
-/// so it stays crisp at any size and macOS tints it for light/dark menu bars.
+
+/// Menu bar icon: the Duet 3 mark (same design as the panel header) drawn as vector art, with a small
+/// two-column LED meter for the SP level above the speaker ring (2 level + 1 red "over" LED per channel).
+/// The LEDs are not monochrome, so this is not a template image: the body follows the menu bar's appearance through
+/// the dynamic `labelColor`, which is resolved each time the image is drawn.
 enum MenuBarIcon {
     enum State { case normal, muted, disconnected }
 
     /// Height of the speaker body in points.
-    static let bodyHeight: CGFloat = 18
-    static let size = NSSize(width: 16, height: 20)
+    static let bodyHeight: CGFloat = 20
+    static let size = NSSize(width: 18, height: 22)
 
-    @MainActor private static var cache: [State: NSImage] = [:]
+    private struct Key: Hashable {
+        var state: State
+        var leds: IconLEDs
+    }
 
-    @MainActor static func image(for state: State) -> NSImage {
-        if let cached = cache[state] { return cached }
+    private static let deepRed = NSColor(srgbRed: 0.85, green: 0.05, blue: 0.05, alpha: 1)
+    private static let red = NSColor(srgbRed: 1, green: 0.22, blue: 0.2, alpha: 1)
+
+    @MainActor private static var cache: [Key: NSImage] = [:]
+
+    @MainActor static func image(for state: State, leds: IconLEDs = IconLEDs()) -> NSImage {
+        let key = Key(state: state, leds: leds)
+        if let cached = cache[key] { return cached }
         let image = NSImage(size: size, flipped: false) { rect in
-            draw(state, in: rect)
+            draw(state, leds: leds, in: rect)
             return true
         }
-        image.isTemplate = true
-        cache[state] = image
+        image.isTemplate = false
+        cache[key] = image
         return image
     }
 
-    private static func draw(_ state: State, in rect: NSRect) {
+    private static func draw(_ state: State, leds: IconLEDs, in rect: NSRect) {
         let alpha: CGFloat = state == .disconnected ? 0.4 : 1
+        let ink = NSColor.labelColor
         // Proportions follow the 23x30 body of the header artwork.
         let u = bodyHeight / 30
         let body = NSRect(x: rect.midX - 11.5 * u, y: rect.midY - 15 * u, width: 23 * u, height: 30 * u)
-        NSColor.black.withAlphaComponent(alpha).setFill()
+        ink.withAlphaComponent(alpha).setFill()
         NSBezierPath(roundedRect: body, xRadius: 2.4 * u, yRadius: 2.4 * u).fill()
 
         // The speaker ring is a see-through annulus with a solid cap, as in the artwork.
-        let center = NSPoint(x: body.midX, y: body.minY + 10 * u)
+        // Smaller and lower than in the header, to leave the LEDs above as much room as possible.
+        let center = NSPoint(x: body.midX, y: body.minY + 4.5)
+        let ringRadius: CGFloat = 3.7, capRadius: CGFloat = 1.9
         NSGraphicsContext.current?.compositingOperation = .copy
-        NSColor.black.withAlphaComponent(0.26 * alpha).setFill()
-        NSBezierPath(ovalIn: NSRect(x: center.x - 6.2 * u, y: center.y - 6.2 * u, width: 12.4 * u, height: 12.4 * u)).fill()
+        ink.withAlphaComponent(0.26 * alpha).setFill()
+        NSBezierPath(ovalIn: NSRect(x: center.x - ringRadius, y: center.y - ringRadius, width: 2 * ringRadius, height: 2 * ringRadius)).fill()
         NSGraphicsContext.current?.compositingOperation = .sourceOver
-        NSColor.black.withAlphaComponent(alpha).setFill()
-        NSBezierPath(ovalIn: NSRect(x: center.x - 3 * u, y: center.y - 3 * u, width: 6 * u, height: 6 * u)).fill()
+        ink.withAlphaComponent(alpha).setFill()
+        NSBezierPath(ovalIn: NSRect(x: center.x - capRadius, y: center.y - capRadius, width: 2 * capRadius, height: 2 * capRadius)).fill()
+
+        drawLEDs(leds, in: body, alpha: alpha)
 
         guard state == .muted else { return }
 
@@ -49,8 +66,33 @@ enum MenuBarIcon {
         slash.lineWidth = 4.2
         slash.stroke()
         NSGraphicsContext.current?.compositingOperation = .sourceOver
-        NSColor.black.setStroke()
+        ink.setStroke()
         slash.lineWidth = 1.7
         slash.stroke()
+    }
+
+    /// Two columns of 3 round LEDs (2 level + 1 red) on the body, between its top edge and the ring.
+    private static func drawLEDs(_ leds: IconLEDs, in body: NSRect, alpha: CGFloat) {
+        let diameter: CGFloat = 2.2
+        let pitch: CGFloat = 2.8
+        let bottom = body.minY + 10.4
+        let bodyIsLight = (NSColor.labelColor.usingColorSpace(.deviceRGB)?.brightnessComponent ?? 0) > 0.5
+        // Level LEDs use the colour opposite to the body, the over LED stays red (deeper on a light body).
+        let litLevel = NSColor(white: bodyIsLight ? 0.15 : 1, alpha: 1), litRed = bodyIsLight ? deepRed : red
+        // Unlit LEDs are only a faint shade off the body colour, so the lit ones stand out.
+        let unlit = NSColor(white: bodyIsLight ? 0.8 : 0.2, alpha: 1)
+        let columns: [(x: CGFloat, lit: Int, over: Bool)] = [
+            (body.midX - 1.8, leds.left, leds.leftOver),
+            (body.midX + 1.8, leds.right, leds.rightOver),
+        ]
+        for column in columns {
+            for row in 0...IconLEDs.levelCount {
+                let isOver = row == IconLEDs.levelCount
+                let isLit = isOver ? column.over : row < column.lit
+                let center = NSPoint(x: column.x, y: bottom + diameter / 2 + CGFloat(row) * pitch)
+                (isLit ? (isOver ? litRed : litLevel) : unlit).withAlphaComponent(alpha).setFill()
+                NSBezierPath(ovalIn: NSRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)).fill()
+            }
+        }
     }
 }
