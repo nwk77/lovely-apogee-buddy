@@ -6,6 +6,8 @@ struct ApogeeBuddyApp: App {
     @StateObject private var meters = MeterModel()
     @StateObject private var loginItem = LoginItem()
     @StateObject private var glue = GlueClient()
+    @StateObject private var keys = VolumeKeys()
+    @StateObject private var readout = VolumeReadout()
 
     var body: some Scene {
         MenuBarExtra {
@@ -14,8 +16,10 @@ struct ApogeeBuddyApp: App {
                 .environmentObject(meters)
                 .environmentObject(loginItem)
                 .environmentObject(glue)
+                .environmentObject(keys)
+                .environmentObject(readout)
         } label: {
-            MenuBarLabel(duet: duet, glue: glue, meters: meters, icon: meters.icon)
+            MenuBarLabel(duet: duet, glue: glue, meters: meters, icon: meters.icon, keys: keys, readout: readout)
         }
         .menuBarExtraStyle(.window)
     }
@@ -27,12 +31,23 @@ private struct MenuBarLabel: View {
     @ObservedObject var glue: GlueClient
     let meters: MeterModel
     @ObservedObject var icon: IconMeterState
+    let keys: VolumeKeys
+    @ObservedObject var readout: VolumeReadout
 
     var body: some View {
-        Image(nsImage: MenuBarIcon.image(for: iconState, leds: leds))
+        Image(nsImage: MenuBarIcon.image(for: iconState, leds: leds, readout: readout.text))
             .accessibilityLabel(duet.isConnected ? "\(duet.name)" : "Duet not connected")
-            .onAppear(perform: sync)
-            .onChange(of: duet.deviceID) { _ in sync() }
+            .onAppear {
+                keys.attach(glue: glue)
+                observeLevels()
+                sync()
+            }
+            .onChange(of: duet.volumeDB) { _ in observeLevels() }
+            .onChange(of: glue.headphone) { _ in observeLevels() }
+            .onChange(of: duet.deviceID) { _ in
+                observeLevels()
+                sync()
+            }
             .onChange(of: duet.inputChannels) { _ in sync() }
             .onChange(of: glue.status) { _ in sync() }
     }
@@ -51,6 +66,10 @@ private struct MenuBarLabel: View {
         guard let hp = glue.headphone else { return .normal }
         let hpSilent = hp.muted || hp.gainDB <= GlueClient.gainRange.lowerBound
         return duet.isSilent && hpSilent ? .muted : .normal
+    }
+
+    private func observeLevels() {
+        readout.observe(device: duet.deviceID, spDB: duet.volumeDB, hpDB: glue.headphone?.gainDB)
     }
 
     private func sync() {

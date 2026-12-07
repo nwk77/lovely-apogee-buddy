@@ -14,6 +14,7 @@ enum MenuBarIcon {
     private struct Key: Hashable {
         var state: State
         var leds: IconLEDs
+        var readout: String?
     }
 
     private static let deepRed = NSColor(srgbRed: 0.85, green: 0.05, blue: 0.05, alpha: 1)
@@ -21,11 +22,12 @@ enum MenuBarIcon {
 
     @MainActor private static var cache: [Key: NSImage] = [:]
 
-    @MainActor static func image(for state: State, leds: IconLEDs = IconLEDs()) -> NSImage {
-        let key = Key(state: state, leds: leds)
+    /// `readout` replaces the speaker ring with a short text (the level in dB) while it is set.
+    @MainActor static func image(for state: State, leds: IconLEDs = IconLEDs(), readout: String? = nil) -> NSImage {
+        let key = Key(state: state, leds: leds, readout: readout)
         if let cached = cache[key] { return cached }
         let image = NSImage(size: size, flipped: false) { rect in
-            draw(state, leds: leds, in: rect)
+            draw(state, leds: leds, readout: readout, in: rect)
             return true
         }
         image.isTemplate = false
@@ -33,7 +35,7 @@ enum MenuBarIcon {
         return image
     }
 
-    private static func draw(_ state: State, leds: IconLEDs, in rect: NSRect) {
+    private static func draw(_ state: State, leds: IconLEDs, readout: String?, in rect: NSRect) {
         let alpha: CGFloat = state == .disconnected ? 0.4 : 1
         let ink = NSColor.labelColor
         // Proportions follow the 23x30 body of the header artwork.
@@ -42,16 +44,13 @@ enum MenuBarIcon {
         ink.withAlphaComponent(alpha).setFill()
         NSBezierPath(roundedRect: body, xRadius: 2.4 * u, yRadius: 2.4 * u).fill()
 
-        // The speaker ring is a see-through annulus with a solid cap, as in the artwork.
         // Smaller and lower than in the header, to leave the LEDs above as much room as possible.
         let center = NSPoint(x: body.midX, y: body.minY + 4.5)
-        let ringRadius: CGFloat = 3.7, capRadius: CGFloat = 1.9
-        NSGraphicsContext.current?.compositingOperation = .copy
-        ink.withAlphaComponent(0.26 * alpha).setFill()
-        NSBezierPath(ovalIn: NSRect(x: center.x - ringRadius, y: center.y - ringRadius, width: 2 * ringRadius, height: 2 * ringRadius)).fill()
-        NSGraphicsContext.current?.compositingOperation = .sourceOver
-        ink.withAlphaComponent(alpha).setFill()
-        NSBezierPath(ovalIn: NSRect(x: center.x - capRadius, y: center.y - capRadius, width: 2 * capRadius, height: 2 * capRadius)).fill()
+        if let readout {
+            drawReadout(readout, at: center, alpha: alpha)
+        } else {
+            drawRing(at: center, ink: ink, alpha: alpha)
+        }
 
         drawLEDs(leds, in: body, alpha: alpha)
 
@@ -72,6 +71,29 @@ enum MenuBarIcon {
     }
 
     /// Two columns of 3 round LEDs (2 level + 1 red) on the body, between its top edge and the ring.
+    /// The speaker ring is a see-through annulus with a solid cap, as in the artwork.
+    private static func drawRing(at center: NSPoint, ink: NSColor, alpha: CGFloat) {
+        let ringRadius: CGFloat = 3.7, capRadius: CGFloat = 1.9
+        NSGraphicsContext.current?.compositingOperation = .copy
+        ink.withAlphaComponent(0.26 * alpha).setFill()
+        NSBezierPath(ovalIn: NSRect(x: center.x - ringRadius, y: center.y - ringRadius, width: 2 * ringRadius, height: 2 * ringRadius)).fill()
+        NSGraphicsContext.current?.compositingOperation = .sourceOver
+        ink.withAlphaComponent(alpha).setFill()
+        NSBezierPath(ovalIn: NSRect(x: center.x - capRadius, y: center.y - capRadius, width: 2 * capRadius, height: 2 * capRadius)).fill()
+    }
+
+    /// The text uses the colour opposite to the body, like the level LEDs.
+    private static func drawReadout(_ text: String, at center: NSPoint, alpha: CGFloat) {
+        let bodyIsLight = (NSColor.labelColor.usingColorSpace(.deviceRGB)?.brightnessComponent ?? 0) > 0.5
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 7.5, weight: .bold),
+            .foregroundColor: NSColor(white: bodyIsLight ? 0.15 : 1, alpha: alpha),
+        ]
+        let label = NSAttributedString(string: text, attributes: attributes)
+        let size = label.size()
+        label.draw(at: NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
+    }
+
     private static func drawLEDs(_ leds: IconLEDs, in body: NSRect, alpha: CGFloat) {
         let diameter: CGFloat = 2.2
         let pitch: CGFloat = 2.8

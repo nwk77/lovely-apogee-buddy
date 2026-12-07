@@ -153,3 +153,26 @@ struct GlueWakeUpTests {
         [UInt8](GlueProtocol.zlibForTesting(node))
     }
 }
+
+struct VolumeKeyDecoderTests {
+    @Test func decodesMediaVolumeKeys() throws {
+        // data1 = keyCode << 16 | state << 8 | repeat; state 0xA = down, 0xB = up.
+        let up = try #require(VolumeKeyDecoder.mediaKey(data1: 0x0000_0A00))
+        #expect(up.action == .up && up.isDown && !up.isRepeat)
+        let down = try #require(VolumeKeyDecoder.mediaKey(data1: 0x0001_0A01))
+        #expect(down.action == .down && down.isDown && down.isRepeat)
+        let mute = try #require(VolumeKeyDecoder.mediaKey(data1: 0x0007_0B00))
+        #expect(mute.action == .mute && !mute.isDown)
+        #expect(VolumeKeyDecoder.mediaKey(data1: 0x0014_0A00) == nil)   // play/pause is not ours
+    }
+
+    @Test func mapsFunctionKeysAndModifiers() {
+        #expect(VolumeKeyDecoder.functionKey(keyCode: 109) == .mute)
+        #expect(VolumeKeyDecoder.functionKey(keyCode: 103) == .down)
+        #expect(VolumeKeyDecoder.functionKey(keyCode: 111) == .up)
+        #expect(VolumeKeyDecoder.functionKey(keyCode: 0) == nil)
+        #expect(VolumeKeyDecoder.isHeadphoneModifier([.maskCommand]))
+        #expect(!VolumeKeyDecoder.isHeadphoneModifier([]))
+        #expect(!VolumeKeyDecoder.isHeadphoneModifier([.maskCommand, .maskAlternate]))
+    }
+}

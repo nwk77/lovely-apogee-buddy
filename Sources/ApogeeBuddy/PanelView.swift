@@ -81,6 +81,8 @@ struct PanelView: View {
     @EnvironmentObject private var meters: MeterModel
     @EnvironmentObject private var loginItem: LoginItem
     @EnvironmentObject private var glue: GlueClient
+    @EnvironmentObject private var keys: VolumeKeys
+    @EnvironmentObject private var readout: VolumeReadout
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -113,7 +115,9 @@ struct PanelView: View {
             if visible {
                 duet.reloadValues()
                 loginItem.refresh()
+                keys.refresh()
             }
+            readout.panelVisible = visible
             applyActivity(visible: visible)
         })
         .onChange(of: duet.deviceID) { _ in syncActivity() }
@@ -204,6 +208,15 @@ struct PanelView: View {
                 Button("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
                     .controlSize(.small)
+            }
+            Toggle("Cmd+F10–F12 controls HP", isOn: $keys.isEnabled)
+                .toggleStyle(.checkbox)
+                .font(.caption)
+                .help("Hold Cmd with the volume keys to change the headphone level. Plain F10–F12 keep controlling SP.")
+            if keys.status == .needsPermission {
+                Button("Allow in Accessibility Settings…", action: keys.openAccessibilitySettings)
+                    .buttonStyle(.link)
+                    .font(.caption)
             }
             if loginItem.needsApproval {
                 Button("Approve in Login Items Settings…", action: loginItem.openSettings)
