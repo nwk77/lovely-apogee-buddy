@@ -16,7 +16,7 @@ A lightweight macOS menu bar utility for the Apogee Duet 3. Click the menu bar i
 - **Knob highlight**: the channel the hardware knob is adjusting (SP / HP / IN 1 / IN 2) is shown in the accent colour. The Duet 3 does not report the knob selection, so this is inferred from gain changes and appears once the knob is turned. Needs ApogeeGlue.
 - **Two layouts**: horizontal (default) and vertical (IN 1, IN 2, SP, HP as side-by-side columns); switch with the small button next to Quit. The choice is remembered.
 - **Menu bar status icon**: reflects SP (Main) volume level, mute, and a disconnected state.
-- **Auto Run** (launch at login) (via `SMAppService`).
+- **Autostart** (launch at login) (via `SMAppService`).
 - Shows device name, sample rate, and connection status; hot-plug aware.
 
 Meters and the headphone connection run only while the panel is open, so idle CPU stays at zero.

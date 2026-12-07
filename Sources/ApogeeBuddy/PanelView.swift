@@ -233,7 +233,7 @@ struct PanelView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Toggle("Auto Run", isOn: Binding(
+                Toggle("Autostart", isOn: Binding(
                     get: { loginItem.isEnabled },
                     set: { loginItem.set($0) }
                 ))
