@@ -41,9 +41,10 @@ Requires macOS 13+ and the Swift toolchain (Command Line Tools are enough).
 ```bash
 scripts/build-app.sh            # outputs build/Apogee Buddy.app (universal arm64 + x86_64, ad-hoc signed)
 scripts/build-app.sh --install  # also copies it to /Applications and launches it
+scripts/make-dmg.sh             # outputs build/Apogee-Buddy-<version>.dmg (drag-to-Applications installer)
 swift test                      # protocol unit tests
 ```
 
 Microphone permission is only requested if Apogee's background service is unavailable and the meters fall back to the input stream; audio is never recorded.
 
-For distribution to other Macs, set `SIGN_IDENTITY="Developer ID Application: …"` and notarize with `xcrun notarytool`.
+The ad-hoc signed dmg works on the build machine; on other Macs Gatekeeper will block it on first launch (right-click → Open, or `xattr -dr com.apple.quarantine`). For distribution to other Macs, set `SIGN_IDENTITY="Developer ID Application: …"` and notarize with `xcrun notarytool`.
