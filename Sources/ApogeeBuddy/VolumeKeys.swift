@@ -5,6 +5,10 @@ enum VolumeKeyAction: Int {
     case up, down, mute
 }
 
+enum VolumeKeyTarget {
+    case speaker, headphone
+}
+
 /// Pure decoding of keyboard events, kept separate from the event tap so it can be tested.
 enum VolumeKeyDecoder {
     /// A media key arrives as a system-defined event whose `data1` is `keyCode << 16 | flags`.
@@ -31,15 +35,19 @@ enum VolumeKeyDecoder {
         }
     }
 
-    /// Headphone keys are Cmd + the volume keys; other modifiers keep their system meaning
+    /// Cmd + the volume keys control HP, the plain keys control SP. Other modifiers keep their system meaning
     /// (for example Option + volume opens Sound settings).
-    static func isHeadphoneModifier(_ flags: CGEventFlags) -> Bool {
-        flags.intersection([.maskCommand, .maskControl, .maskAlternate]) == .maskCommand
+    static func target(for flags: CGEventFlags) -> VolumeKeyTarget? {
+        switch flags.intersection([.maskCommand, .maskControl, .maskAlternate]) {
+        case []: .speaker
+        case .maskCommand: .headphone
+        default: nil
+        }
     }
 }
 
-/// Lets Cmd + F10/F11/F12 control the headphone output. Plain F10/F11/F12 stay with the system, which drives
-/// the Duet's main (SP) volume whenever it is the default output.
+/// Volume keys in 1 dB steps: F10/F11/F12 control SP (while the Duet is the default output, like the system
+/// keys, whose steps are 4 dB), Cmd + F10/F11/F12 control the headphone output.
 ///
 /// Swallowing the keys needs an active event tap, which macOS only allows with Accessibility access.
 @MainActor
@@ -65,13 +73,15 @@ final class VolumeKeys: ObservableObject {
     private var consumed = Set<Int>()
     private var lastStep = Date.distantPast
     private weak var glue: GlueClient?
+    private weak var duet: DuetController?
 
     init() {
         isEnabled = UserDefaults.standard.bool(forKey: Self.defaultsKey)
     }
 
-    func attach(glue: GlueClient) {
+    func attach(glue: GlueClient, duet: DuetController) {
         self.glue = glue
+        self.duet = duet
         apply(prompt: false)
     }
 
@@ -174,26 +184,45 @@ final class VolumeKeys: ObservableObject {
         }
 
         if !isDown { return consumed.remove(id) != nil }
-        guard VolumeKeyDecoder.isHeadphoneModifier(event.flags), adjustHeadphone(action, isRepeat: isRepeat) else {
+        guard let target = VolumeKeyDecoder.target(for: event.flags), adjust(target, action, isRepeat: isRepeat) else {
             return false
         }
         consumed.insert(id)
         return true
     }
 
-    /// Returns false when the headphone output can't be controlled, so the key keeps its normal meaning.
-    private func adjustHeadphone(_ action: VolumeKeyAction, isRepeat: Bool) -> Bool {
-        guard let glue, glue.status == .ready, let headphone = glue.headphone else { return false }
-        switch action {
-        case .mute:
-            if !isRepeat { glue.toggleHeadphoneMute() }
-        case .up, .down:
-            let now = Date()
-            if isRepeat, now.timeIntervalSince(lastStep) < Self.repeatInterval { return true }
-            lastStep = now
-            glue.setHeadphoneGain(headphone.gainDB.rounded() + (action == .up ? 1 : -1))
+    /// Returns false when the output can't be controlled, so the key keeps its normal meaning.
+    private func adjust(_ target: VolumeKeyTarget, _ action: VolumeKeyAction, isRepeat: Bool) -> Bool {
+        switch target {
+        case .speaker:
+            guard let duet, duet.isConnected, duet.canSetVolume, duet.isDefaultOutput else { return false }
+            switch action {
+            case .mute:
+                guard duet.canMute else { return false }
+                if !isRepeat { duet.toggleMute() }
+            case .up, .down:
+                if throttled(isRepeat) { return true }
+                duet.stepVolume(by: action == .up ? 1 : -1)
+            }
+        case .headphone:
+            guard let glue, glue.status == .ready, let headphone = glue.headphone else { return false }
+            switch action {
+            case .mute:
+                if !isRepeat { glue.toggleHeadphoneMute() }
+            case .up, .down:
+                if throttled(isRepeat) { return true }
+                glue.setHeadphoneGain(headphone.gainDB.rounded() + (action == .up ? 1 : -1))
+            }
         }
         return true
+    }
+
+    /// Auto-repeat can arrive faster than is useful at 1 dB per step.
+    private func throttled(_ isRepeat: Bool) -> Bool {
+        let now = Date()
+        if isRepeat, now.timeIntervalSince(lastStep) < Self.repeatInterval { return true }
+        lastStep = now
+        return false
     }
 }
 

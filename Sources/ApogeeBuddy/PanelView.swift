@@ -209,10 +209,10 @@ struct PanelView: View {
                     .keyboardShortcut("q")
                     .controlSize(.small)
             }
-            Toggle("Cmd+F10–F12 controls HP", isOn: $keys.isEnabled)
+            Toggle("1 dB volume keys (⌘ for HP)", isOn: $keys.isEnabled)
                 .toggleStyle(.checkbox)
                 .font(.caption)
-                .help("Hold Cmd with the volume keys to change the headphone level. Plain F10–F12 keep controlling SP.")
+                .help("F10–F12 change the SP volume in 1 dB steps; hold Cmd to change the headphone level instead. Needs Accessibility access.")
             if keys.status == .needsPermission {
                 Button("Allow in Accessibility Settings…", action: keys.openAccessibilitySettings)
                     .buttonStyle(.link)

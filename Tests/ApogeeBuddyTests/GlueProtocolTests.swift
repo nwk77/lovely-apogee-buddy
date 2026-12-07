@@ -171,8 +171,10 @@ struct VolumeKeyDecoderTests {
         #expect(VolumeKeyDecoder.functionKey(keyCode: 103) == .down)
         #expect(VolumeKeyDecoder.functionKey(keyCode: 111) == .up)
         #expect(VolumeKeyDecoder.functionKey(keyCode: 0) == nil)
-        #expect(VolumeKeyDecoder.isHeadphoneModifier([.maskCommand]))
-        #expect(!VolumeKeyDecoder.isHeadphoneModifier([]))
-        #expect(!VolumeKeyDecoder.isHeadphoneModifier([.maskCommand, .maskAlternate]))
+        #expect(VolumeKeyDecoder.target(for: []) == .speaker)
+        #expect(VolumeKeyDecoder.target(for: [.maskShift]) == .speaker)
+        #expect(VolumeKeyDecoder.target(for: [.maskCommand]) == .headphone)
+        #expect(VolumeKeyDecoder.target(for: [.maskCommand, .maskAlternate]) == nil)
+        #expect(VolumeKeyDecoder.target(for: [.maskAlternate]) == nil)
     }
 }

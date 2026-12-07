@@ -38,7 +38,7 @@ private struct MenuBarLabel: View {
         Image(nsImage: MenuBarIcon.image(for: iconState, leds: leds, readout: readout.text))
             .accessibilityLabel(duet.isConnected ? "\(duet.name)" : "Duet not connected")
             .onAppear {
-                keys.attach(glue: glue)
+                keys.attach(glue: glue, duet: duet)
                 observeLevels()
                 sync()
             }

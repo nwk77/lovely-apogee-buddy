@@ -51,6 +51,18 @@ final class DuetController: ObservableObject {
         reloadValues()
     }
 
+    /// Whether macOS currently sends system audio (and its volume keys) to the Duet.
+    var isDefaultOutput: Bool {
+        guard let id = deviceID else { return false }
+        let address = CA.address(kAudioHardwarePropertyDefaultOutputDevice)
+        return CA.get(AudioObjectID(kAudioObjectSystemObject), address, initial: AudioObjectID(0)) == id
+    }
+
+    /// Moves the volume from the whole-dB value shown on the knob.
+    func stepVolume(by deltaDB: Float) {
+        setVolumeDB(volumeDB.rounded() + deltaDB)
+    }
+
     func toggleMute() {
         guard let id = deviceID, canMute else { return }
         CA.set(id, outMute, UInt32(isMuted ? 0 : 1))
