@@ -68,7 +68,7 @@ private struct InputColumn: View {
                 .frame(width: 8, height: 8)
                 .frame(height: Layout.knobSize)
                 .help("Clip")
-            MeterBar(reading: reading, axis: .vertical)
+            MeterBar(reading: reading)
                 .frame(width: VerticalLayout.meterWidth, height: VerticalLayout.meterHeight)
             // Fixed height so a taller glyph (the guitar) can't change the column's layout.
             InputIcon(kind: kind, isActive: isActive)
@@ -110,7 +110,7 @@ private struct OutputColumn: View {
             .help(channel.muted ? "Unmute \(channel.label)" : "Mute \(channel.label)")
             .accessibilityLabel(channel.muted ? "Unmute \(channel.label)" : "Mute \(channel.label)")
 
-            Text(channel.columnLabel)
+            Text(channel.label)
                 .font(.caption)
                 .foregroundStyle(channel.isActive ? Color.accentColor : Color.secondary)
                 .frame(height: VerticalLayout.labelHeight)
@@ -130,8 +130,8 @@ private struct OutputColumnMeters: View {
         let outputs = levels.snapshot.outputs
         let level = meterIndex.flatMap { $0 < outputs.count ? outputs[$0] : nil }
         HStack(spacing: VerticalLayout.channelBarGap) {
-            MeterBar(reading: .output(level?.left), axis: .vertical).frame(width: VerticalLayout.channelBarWidth)
-            MeterBar(reading: .output(level?.right), axis: .vertical).frame(width: VerticalLayout.channelBarWidth)
+            MeterBar(reading: .output(level?.left)).frame(width: VerticalLayout.channelBarWidth)
+            MeterBar(reading: .output(level?.right)).frame(width: VerticalLayout.channelBarWidth)
         }
         .frame(height: VerticalLayout.meterHeight)
     }

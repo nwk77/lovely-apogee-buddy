@@ -1,18 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// Which arrangement of the meters the panel shows.
-enum PanelLayout: String {
-    case horizontal, vertical
-}
-
-/// Everything one output (Main or HP) needs to be drawn and controlled, independent of the panel layout.
+/// Everything one output (SP or HP) needs to be drawn and controlled.
 struct OutputChannel: Identifiable {
     let id: String
-    /// Used in the horizontal layout and for accessibility.
     let label: String
-    /// Short label under the column in the vertical layout.
-    let columnLabel: String
     let icon: String
     let gainDB: Double
     let range: ClosedRange<Double>
@@ -29,7 +21,7 @@ struct OutputChannel: Identifiable {
     let onGain: (Double) -> Void
 }
 
-/// What the input rows/columns need besides the meter readings themselves.
+/// What the input columns need besides the meter readings themselves.
 struct InputContext {
     let kinds: [GlueProtocol.InputKind]
     let glueUnavailable: Bool
@@ -67,16 +59,11 @@ struct MicrophonePermissionNotice: View {
     }
 }
 
-/// Column geometry shared by the output and input rows so icons, labels, meters and knobs line up.
+/// Geometry shared by the input and output columns.
 enum Layout {
-    static let panelWidth: CGFloat = 260
     static let panelPadding: CGFloat = 12
     static let iconWidth: CGFloat = 16
-    static let labelWidth: CGFloat = 30
     static let knobSize: CGFloat = 30
-    static let spacing: CGFloat = 6
-    /// Vertical gap between the four meter rows (each is `knobSize` tall, so all meters share one pitch).
-    static let rowSpacing: CGFloat = 2
 }
 
 struct PanelView: View {
@@ -84,29 +71,19 @@ struct PanelView: View {
     @EnvironmentObject private var meters: MeterModel
     @EnvironmentObject private var loginItem: LoginItem
     @EnvironmentObject private var glue: GlueClient
-    @AppStorage("panelLayout") private var layout: PanelLayout = .horizontal
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
             Divider()
             if duet.isConnected {
-                switch layout {
-                case .horizontal:
-                    // All four meter rows share one pitch.
-                    VStack(alignment: .leading, spacing: Layout.rowSpacing) {
-                        outputRows
-                        inputRows
-                    }
-                case .vertical:
-                    VerticalMeters(
-                        outputs: outputChannels,
-                        inputs: inputContext,
-                        inputCount: duet.inputChannels,
-                        levels: meters.levels,
-                        notice: meters.blockedByPermission ? .permission : meters.failed ? .unreadable : nil
-                    )
-                }
+                VerticalMeters(
+                    outputs: outputChannels,
+                    inputs: inputContext,
+                    inputCount: duet.inputChannels,
+                    levels: meters.levels,
+                    notice: meters.blockedByPermission ? .permission : meters.failed ? .unreadable : nil
+                )
             } else {
                 Text("Connect your Apogee Duet via USB.")
                     .font(.callout)
@@ -119,7 +96,7 @@ struct PanelView: View {
             footer
         }
         .padding(Layout.panelPadding)
-        .frame(width: layout == .vertical ? VerticalLayout.panelWidth : Layout.panelWidth)
+        .frame(width: VerticalLayout.panelWidth)
         // SwiftUI defers view updates (incl. onChange) while the panel is hidden, so
         // panel visibility is applied directly from the window-visibility callback.
         .background(WindowVisibilityObserver { visible in
@@ -163,10 +140,10 @@ struct PanelView: View {
         }
     }
 
-    /// Main and HP, shared by both layouts.
+    /// SP and HP.
     private var outputChannels: [OutputChannel] {
         var channels = [OutputChannel(
-            id: "main", label: "SP", columnLabel: "SP", icon: "hifispeaker",
+            id: "main", label: "SP", icon: "hifispeaker",
             gainDB: Double(duet.volumeDB),
             range: Double(duet.volumeRangeDB.lowerBound)...Double(duet.volumeRangeDB.upperBound),
             meterIndex: 0, isActive: glue.knobTarget == .main,
@@ -176,7 +153,7 @@ struct PanelView: View {
         )]
         if let hp = glue.headphone, glue.status == .ready {
             channels.append(OutputChannel(
-                id: "hp", label: "HP", columnLabel: "HP", icon: "headphones",
+                id: "hp", label: "HP", icon: "headphones",
                 gainDB: hp.gainDB, range: GlueClient.gainRange,
                 meterIndex: 1, isActive: glue.knobTarget == .headphone,
                 muted: hp.muted, canMute: true, canSetGain: true, hint: nil,
@@ -184,7 +161,7 @@ struct PanelView: View {
             ))
         } else {
             channels.append(OutputChannel(
-                id: "hp", label: "HP", columnLabel: "HP", icon: "headphones",
+                id: "hp", label: "HP", icon: "headphones",
                 gainDB: GlueClient.gainRange.lowerBound, range: GlueClient.gainRange,
                 meterIndex: nil, isActive: false, muted: false, canMute: false, canSetGain: false,
                 hint: glue.status == .unavailable
@@ -204,29 +181,6 @@ struct PanelView: View {
         )
     }
 
-    @ViewBuilder
-    private var outputRows: some View {
-        ForEach(outputChannels) { channel in
-            OutputRow(channel: channel, levels: meters.levels)
-        }
-    }
-
-    @ViewBuilder
-    private var inputRows: some View {
-        Group {
-            if meters.blockedByPermission {
-                MicrophonePermissionNotice()
-            } else {
-                if meters.failed {
-                    Text("Unable to read input levels.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                InputMeters(levels: meters.levels, context: inputContext)
-            }
-        }
-    }
-
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -237,14 +191,6 @@ struct PanelView: View {
                 .toggleStyle(.checkbox)
                 .font(.caption)
                 Spacer()
-                Button {
-                    layout = layout == .horizontal ? .vertical : .horizontal
-                } label: {
-                    Image(systemName: layout == .horizontal ? "chart.bar.fill" : "line.3.horizontal")
-                }
-                .buttonStyle(.borderless)
-                .help(layout == .horizontal ? "Switch to the vertical layout" : "Switch to the horizontal layout")
-                .accessibilityLabel(layout == .horizontal ? "Vertical layout" : "Horizontal layout")
                 Button("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
                     .controlSize(.small)
@@ -266,72 +212,6 @@ struct PanelView: View {
     }
 }
 
-private struct OutputRow: View {
-    let channel: OutputChannel
-    let levels: MeterLevels
-
-    var body: some View {
-        HStack(spacing: Layout.spacing) {
-            Button(action: channel.onMute) {
-                Image(systemName: channel.muted ? "speaker.slash.fill" : channel.icon)
-                    .frame(width: Layout.iconWidth)
-                    .foregroundStyle(channel.muted ? Color.red : channel.isActive ? Color.accentColor : Color.primary)
-            }
-            .buttonStyle(.borderless)
-            .disabled(!channel.canMute)
-            .help(channel.muted ? "Unmute \(channel.label)" : "Mute \(channel.label)")
-            .accessibilityLabel(channel.muted ? "Unmute \(channel.label)" : "Mute \(channel.label)")
-
-            Text(channel.label)
-                .font(.caption)
-                .foregroundStyle(channel.isActive ? Color.accentColor : Color.secondary)
-                .frame(width: Layout.labelWidth, alignment: .leading)
-
-            OutputMeters(levels: levels, meterIndex: channel.meterIndex)
-
-            GainKnob(
-                value: channel.gainDB,
-                range: channel.range,
-                isEnabled: channel.canSetGain,
-                muted: channel.muted,
-                accessibilityLabel: "\(channel.label) level",
-                onChange: channel.onGain
-            )
-            .frame(width: Layout.knobSize, height: Layout.knobSize)
-        }
-        .help(channel.hint ?? "")
-    }
-}
-
-/// Pre-fader stereo level (left over right) on the same -60…0 dBFS scale as the input meters, so it ignores
-/// gain and mute. The only part of an output row that observes the meter stream, so a tick re-renders just this.
-private struct OutputMeters: View {
-    @ObservedObject var levels: MeterLevels
-    let meterIndex: Int?
-
-    var body: some View {
-        let outputs = levels.snapshot.outputs
-        let level = meterIndex.flatMap { $0 < outputs.count ? outputs[$0] : nil }
-        VStack(spacing: 1) {
-            MeterBar(reading: .output(level?.left)).frame(height: 4)
-            MeterBar(reading: .output(level?.right)).frame(height: 4)
-        }
-    }
-}
-
-private struct InputMeters: View {
-    @ObservedObject var levels: MeterLevels
-    let context: InputContext
-
-    var body: some View {
-        ForEach(Array(levels.snapshot.inputs.enumerated()), id: \.offset) { index, reading in
-            MeterRow(label: "IN \(index + 1)", kind: context.kind(at: index), isActive: context.activeInput == index, reading: reading)
-        }
-    }
-}
-
-/// Icon for an input's analog level setting, tinted like the SF Symbols used for the outputs.
-/// All three use template images from the app bundle, with an SF Symbol as fallback.
 /// The Duet 3 mark shown in the header: a template image from the app bundle (tinted like the other icons),
 /// with an SF Symbol as fallback.
 private struct DeviceIcon: View {
@@ -347,6 +227,8 @@ private struct DeviceIcon: View {
     }
 }
 
+/// Icon for an input's analog level setting, tinted like the SF Symbols used for the outputs.
+/// All three use template images from the app bundle, with an SF Symbol as fallback.
 struct InputIcon: View {
     let kind: GlueProtocol.InputKind?
     var isActive = false
@@ -375,38 +257,9 @@ struct InputIcon: View {
     }
 }
 
-private struct MeterRow: View {
-    let label: String
-    let kind: GlueProtocol.InputKind?
-    let isActive: Bool
-    let reading: MeterReading
-
-    var body: some View {
-        HStack(spacing: Layout.spacing) {
-            // Fixed height so a taller glyph (the guitar) can't change the row spacing.
-            InputIcon(kind: kind, isActive: isActive).frame(width: Layout.iconWidth, height: Layout.iconWidth)
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
-                .frame(width: Layout.labelWidth, alignment: .leading)
-            MeterBar(reading: reading)
-                .frame(height: 8)
-            // Centred in the same column as the output knobs.
-            Circle()
-                .fill(reading.clipped ? Color.red : Color.secondary.opacity(0.25))
-                .frame(width: 8, height: 8)
-                .frame(width: Layout.knobSize)
-                .help("Clip")
-        }
-        // Same height as an output row so the four meters are evenly spaced.
-        .frame(height: Layout.knobSize)
-    }
-}
-
+/// Vertical level bar, filling from the bottom.
 struct MeterBar: View {
     let reading: MeterReading
-    /// `.horizontal` fills from the left, `.vertical` from the bottom.
-    var axis: Axis = .horizontal
 
     static func fraction(_ db: Float) -> CGFloat {
         CGFloat((db - MeterModel.floorDB) / -MeterModel.floorDB).clamped(to: 0...1)
@@ -414,9 +267,8 @@ struct MeterBar: View {
 
     var body: some View {
         GeometryReader { geo in
-            let vertical = axis == .vertical
-            let length = vertical ? geo.size.height : geo.size.width
-            ZStack(alignment: vertical ? .bottom : .leading) {
+            let length = geo.size.height
+            ZStack(alignment: .bottom) {
                 RoundedRectangle(cornerRadius: 2).fill(Color.secondary.opacity(0.2))
                 LinearGradient(
                     stops: [
@@ -425,21 +277,17 @@ struct MeterBar: View {
                         .init(color: .yellow, location: Self.fraction(-6)),
                         .init(color: .red, location: 1),
                     ],
-                    startPoint: vertical ? .bottom : .leading, endPoint: vertical ? .top : .trailing
+                    startPoint: .bottom, endPoint: .top
                 )
-                .mask(alignment: vertical ? .bottom : .leading) {
-                    Rectangle().frame(
-                        width: vertical ? nil : length * Self.fraction(reading.level),
-                        height: vertical ? length * Self.fraction(reading.level) : nil
-                    )
+                .mask(alignment: .bottom) {
+                    Rectangle().frame(height: length * Self.fraction(reading.level))
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 2))
                 if reading.hold > MeterModel.floorDB {
-                    let travel = max(length * Self.fraction(reading.hold) - 2, 0)
                     Rectangle()
                         .fill(Color.primary.opacity(0.8))
-                        .frame(width: vertical ? nil : 2, height: vertical ? 2 : nil)
-                        .offset(x: vertical ? 0 : travel, y: vertical ? -travel : 0)
+                        .frame(height: 2)
+                        .offset(y: -max(length * Self.fraction(reading.hold) - 2, 0))
                 }
             }
         }
