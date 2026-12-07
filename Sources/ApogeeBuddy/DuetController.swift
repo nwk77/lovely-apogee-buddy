@@ -39,10 +39,8 @@ final class DuetController: ObservableObject {
 
     var isConnected: Bool { deviceID != nil }
 
-    var iconState: MenuBarIcon.State {
-        guard isConnected else { return .disconnected }
-        return isMuted || volume <= 0 ? .muted : .normal
-    }
+    /// SP is muted or turned all the way down.
+    var isSilent: Bool { isMuted || volume <= 0 }
 
     func setVolumeDB(_ value: Float) {
         guard let id = deviceID, canSetVolume else { return }
