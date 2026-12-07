@@ -69,6 +69,28 @@ extension Color {
     })
 }
 
+/// An empty circle with a dot in the middle that lights up green while the option is on.
+struct RadioToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                ZStack {
+                    Circle().strokeBorder(Color.secondary, lineWidth: 1)
+                    Circle()
+                        .fill(configuration.isOn ? Color.green : Color.secondary.opacity(0.25))
+                        .padding(3)
+                }
+                .frame(width: 12, height: 12)
+                configuration.label
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+    }
+}
+
 /// Geometry shared by the input and output columns.
 enum Layout {
     static let panelPadding: CGFloat = 12
@@ -202,17 +224,17 @@ struct PanelView: View {
                     get: { loginItem.isEnabled },
                     set: { loginItem.set($0) }
                 ))
-                .toggleStyle(.checkbox)
+                .toggleStyle(RadioToggleStyle())
                 .font(.caption)
+                Toggle("Hotkeys", isOn: $keys.isEnabled)
+                    .toggleStyle(RadioToggleStyle())
+                    .font(.caption)
+                    .help("F10–F12 change the SP volume in 1 dB steps; hold Cmd to change the headphone level instead. Needs Accessibility access.")
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
                     .controlSize(.small)
             }
-            Toggle("1 dB volume keys (⌘ for HP)", isOn: $keys.isEnabled)
-                .toggleStyle(.checkbox)
-                .font(.caption)
-                .help("F10–F12 change the SP volume in 1 dB steps; hold Cmd to change the headphone level instead. Needs Accessibility access.")
             if keys.status == .needsPermission {
                 Button("Allow in Accessibility Settings…", action: keys.openAccessibilitySettings)
                     .buttonStyle(.link)
