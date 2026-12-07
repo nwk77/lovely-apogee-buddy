@@ -169,7 +169,7 @@ struct PanelView: View {
     /// Main and HP, shared by both layouts.
     private var outputChannels: [OutputChannel] {
         var channels = [OutputChannel(
-            id: "main", label: "Main", columnLabel: "SP", icon: "hifispeaker",
+            id: "main", label: "SP", columnLabel: "SP", icon: "hifispeaker",
             gainDB: Double(duet.volumeDB),
             range: Double(duet.volumeRangeDB.lowerBound)...Double(duet.volumeRangeDB.upperBound),
             meterIndex: 0, isActive: glue.knobTarget == .main,

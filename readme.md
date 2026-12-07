@@ -8,14 +8,14 @@ A lightweight macOS menu bar utility for the Apogee Duet 3. Click the menu bar i
 
 ## Features
 
-- **Main output (speakers)**: gain knob (whole dB, shown on the knob) + mute, kept in sync with hardware/system changes via public Core Audio APIs.
+- **SP output (speakers, "Main")**: gain knob (whole dB, shown on the knob) + mute, kept in sync with hardware/system changes via public Core Audio APIs.
 - **Headphone (HP) output**: independent gain knob + mute, via Apogee's local `ApogeeGlue` service (see below).
 - **Meters after a reboot**: a freshly started ApogeeGlue sends no meter data until Apogee Control 2 has registered with it. If none arrives shortly after the panel opens, Apogee Buddy registers briefly in the same way (as `Apogee Control 2`, then disconnects) so the meters work without opening Control 2 first. The stream then stays on until Glue restarts.
-- **Output level meters**: Main and HP show a live pre-fader stereo level (left over right, independent of volume and mute) as two bars next to the knob. Needs ApogeeGlue; hidden otherwise.
+- **Output level meters**: SP and HP show a live pre-fader stereo level (left over right, independent of volume and mute) as two bars next to the knob. Needs ApogeeGlue; hidden otherwise.
 - **Input level meters**: IN 1 / IN 2 peak meters with peak hold and clip indicators. Levels come from ApogeeGlue, so macOS shows no microphone indicator. Without Glue they fall back to reading the input stream, which does show the indicator and asks for microphone permission.
-- **Knob highlight**: the channel the hardware knob is adjusting (Main / HP / IN 1 / IN 2) is shown in the accent colour. The Duet 3 does not report the knob selection, so this is inferred from gain changes and appears once the knob is turned. Needs ApogeeGlue.
+- **Knob highlight**: the channel the hardware knob is adjusting (SP / HP / IN 1 / IN 2) is shown in the accent colour. The Duet 3 does not report the knob selection, so this is inferred from gain changes and appears once the knob is turned. Needs ApogeeGlue.
 - **Two layouts**: horizontal (default) and vertical (IN 1, IN 2, SP, HP as side-by-side columns); switch with the small button next to Quit. The choice is remembered.
-- **Menu bar status icon**: reflects Main volume level, mute, and a disconnected state.
+- **Menu bar status icon**: reflects SP (Main) volume level, mute, and a disconnected state.
 - **Auto Run** (launch at login) (via `SMAppService`).
 - Shows device name, sample rate, and connection status; hot-plug aware.
 
@@ -23,13 +23,13 @@ Meters and the headphone connection run only while the panel is open, so idle CP
 
 ### Headphone control and ApogeeGlue
 
-Core Audio exposes only one output volume on the Duet 3 (the Main/speaker output). The headphone level lives in the
+Core Audio exposes only one output volume on the Duet 3 (the SP/speaker output, "Main" in Apogee's software). The headphone level lives in the
 device's private control channel, which is owned by `ApogeeGlue`, a background service installed with Apogee Control 2.
 Apogee Buddy speaks Glue's local protocol (reverse-engineered for interoperability; see
 [GlueProtocol.swift](Sources/ApogeeBuddy/GlueProtocol.swift)) over `127.0.0.1` and only reads the device state and
 writes the headphone `gain`/`mute` properties, with gain clamped to −64…0 dB.
 
-- If Apogee's software isn't installed or Glue isn't running, the HP row is disabled; Main still works.
+- If Apogee's software isn't installed or Glue isn't running, the HP row is disabled; SP still works.
 - A future Apogee software or firmware update could change this protocol.
 
 Other Apogee-specific features (48V phantom power, Inst/Mic switching, input gain, DSP mixer, etc.) are not supported.
