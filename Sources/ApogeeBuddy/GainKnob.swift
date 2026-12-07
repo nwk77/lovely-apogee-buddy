@@ -42,7 +42,7 @@ final class KnobView: NSView {
     /// Clock angles, clockwise from 12 o'clock: the light bar runs from 7 o'clock through 12 to 5 o'clock.
     private static let ringStart = 210.0
     private static let ringSweep = 300.0
-    private static let ringWidth: CGFloat = 2.2
+    private static let ringWidth: CGFloat = 3
 
     override var isFlipped: Bool { false }
     override var acceptsFirstResponder: Bool { isEnabledState }
@@ -137,7 +137,7 @@ final class KnobView: NSView {
 
         let span = range.upperBound - range.lowerBound
         let fraction = span > 0 ? min(max((value - range.lowerBound) / span, 0), 1) : 0
-        let ringRadius = radius - 1.6
+        let ringRadius = radius - Self.ringWidth / 2 - 0.5
         // AppKit arcs use degrees counter-clockwise from 3 o'clock; convert from clock angles and sweep clockwise.
         let startAngle = 90 - Self.ringStart
         func arc(sweepFraction: Double) -> NSBezierPath {
