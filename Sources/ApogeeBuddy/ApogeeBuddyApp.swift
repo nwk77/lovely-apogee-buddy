@@ -29,12 +29,19 @@ private struct MenuBarLabel: View {
     @ObservedObject var icon: IconMeterState
 
     var body: some View {
-        Image(nsImage: MenuBarIcon.image(for: iconState, leds: icon.leds))
+        Image(nsImage: MenuBarIcon.image(for: iconState, leds: leds))
             .accessibilityLabel(duet.isConnected ? "\(duet.name)" : "Duet not connected")
             .onAppear(perform: sync)
             .onChange(of: duet.deviceID) { _ in sync() }
             .onChange(of: duet.inputChannels) { _ in sync() }
             .onChange(of: glue.status) { _ in sync() }
+    }
+
+    /// The icon meter follows SP; while SP is muted it follows HP, and it is dark when both are muted.
+    private var leds: IconLEDs {
+        if !duet.isMuted { return icon.sp }
+        if let hp = glue.headphone, !hp.muted { return icon.hp }
+        return IconLEDs()
     }
 
     /// Shown as muted only when both SP and HP are silent. If HP can't be read (no Glue), SP decides alone.

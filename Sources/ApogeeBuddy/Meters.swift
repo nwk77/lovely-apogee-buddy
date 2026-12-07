@@ -105,7 +105,7 @@ final class MeterLevels: ObservableObject {
     @Published fileprivate(set) var snapshot = Snapshot()
 }
 
-/// Which LEDs of the menu bar icon's SP meter are lit. Published only when the quantised state changes,
+/// Which LEDs of the menu bar icon's level meter are lit. Published only when the quantised state changes,
 /// so the icon is redrawn a few times a second at most.
 struct IconLEDs: Hashable {
     static let levelCount = 2
@@ -118,7 +118,9 @@ struct IconLEDs: Hashable {
 
 @MainActor
 final class IconMeterState: ObservableObject {
-    @Published fileprivate(set) var leds = IconLEDs()
+    /// SP and HP levels; the icon shows one of them depending on which outputs are muted.
+    @Published fileprivate(set) var sp = IconLEDs()
+    @Published fileprivate(set) var hp = IconLEDs()
 }
 
 @MainActor
@@ -158,7 +160,8 @@ final class MeterModel: ObservableObject {
     private var glueFrame = GlueProtocol.MeterFrame(inputs: [], outputs: [])
     /// Highest output level received since the last tick, so short peaks aren't lost at the slower icon rate.
     private var pendingOutputPeaks: [GlueProtocol.StereoLevel] = []
-    private var iconOverUntil = [Date.distantPast, Date.distantPast]
+    /// Over-LED hold per output (SP, HP) and channel (left, right).
+    private var iconOverUntil = Array(repeating: [Date.distantPast, Date.distantPast], count: 2)
 
     init() {
         access = Self.currentAccess()
@@ -167,7 +170,7 @@ final class MeterModel: ObservableObject {
     /// True only when the microphone fallback is needed and the user has not allowed it.
     var blockedByPermission: Bool { source == .tap && access == .denied }
 
-    /// Levels are metered whenever the Duet is connected (the menu bar icon shows SP);
+    /// Levels are metered whenever the Duet is connected (the menu bar icon shows SP or HP);
     /// the microphone fallback and the full tick rate are only used while the panel is open.
     func update(device: AudioObjectID?, channelCount: Int, glue: GlueClient.Status) {
         let changed = device != self.device || glue != glueStatus
@@ -258,8 +261,9 @@ final class MeterModel: ObservableObject {
     }
 
     private func publish() {
-        let leds = iconLEDs()
-        if leds != icon.leds { icon.leds = leds }
+        let sp = iconLEDs(output: 0), hp = iconLEDs(output: 1)
+        if sp != icon.sp { icon.sp = sp }
+        if hp != icon.hp { icon.hp = hp }
         let next = MeterLevels.Snapshot(inputs: channels, outputs: outputs)
         if next != levels.snapshot { levels.snapshot = next }
     }
@@ -312,9 +316,9 @@ final class MeterModel: ObservableObject {
             let db = raw.isNaN ? floor : min(max(raw, floor), 0)
             return max(db, previous - fall)
         }
-        if let sp = pendingOutputPeaks.first {
-            for (i, raw) in [sp.left, sp.right].enumerated() where raw >= Self.clipDB {
-                iconOverUntil[i] = now.addingTimeInterval(Self.iconOverSeconds)
+        for (output, peak) in pendingOutputPeaks.prefix(iconOverUntil.count).enumerated() {
+            for (channel, raw) in [peak.left, peak.right].enumerated() where raw >= Self.clipDB {
+                iconOverUntil[output][channel] = now.addingTimeInterval(Self.iconOverSeconds)
             }
         }
         let peaks = pendingOutputPeaks.isEmpty ? glueFrame.outputs : pendingOutputPeaks
@@ -325,12 +329,13 @@ final class MeterModel: ObservableObject {
         }
     }
 
-    private func iconLEDs() -> IconLEDs {
-        guard source == .glue, let sp = outputs.first else { return IconLEDs() }
+    private func iconLEDs(output: Int) -> IconLEDs {
+        guard source == .glue, output < outputs.count else { return IconLEDs() }
+        let level = outputs[output]
         func lit(_ db: Float) -> Int { Self.ledThresholds.filter { db >= $0 }.count }
         let now = Date()
-        return IconLEDs(left: lit(sp.left), right: lit(sp.right),
-                        leftOver: now < iconOverUntil[0], rightOver: now < iconOverUntil[1])
+        return IconLEDs(left: lit(level.left), right: lit(level.right),
+                        leftOver: now < iconOverUntil[output][0], rightOver: now < iconOverUntil[output][1])
     }
 
     private static func currentAccess() -> Access {

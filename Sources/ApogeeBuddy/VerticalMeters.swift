@@ -98,7 +98,7 @@ private struct OutputColumn: View {
             )
             .frame(width: Layout.knobSize, height: Layout.knobSize)
 
-            OutputColumnMeters(levels: levels, meterIndex: channel.meterIndex)
+            OutputColumnMeters(levels: levels, meterIndex: channel.meterIndex, muted: channel.muted)
 
             Button(action: channel.onMute) {
                 Image(systemName: channel.muted ? "speaker.slash.fill" : channel.icon)
@@ -120,15 +120,16 @@ private struct OutputColumn: View {
     }
 }
 
-/// Pre-fader stereo level: left and right bars side by side. Observes the meter stream on its own so a tick
+/// Pre-fader stereo level: left and right bars side by side, empty while the output is muted. Observes the meter stream on its own so a tick
 /// re-renders just these bars.
 private struct OutputColumnMeters: View {
     @ObservedObject var levels: MeterLevels
     let meterIndex: Int?
+    let muted: Bool
 
     var body: some View {
         let outputs = levels.snapshot.outputs
-        let level = meterIndex.flatMap { $0 < outputs.count ? outputs[$0] : nil }
+        let level = muted ? nil : meterIndex.flatMap { $0 < outputs.count ? outputs[$0] : nil }
         HStack(spacing: VerticalLayout.channelBarGap) {
             MeterBar(reading: .output(level?.left)).frame(width: VerticalLayout.channelBarWidth)
             MeterBar(reading: .output(level?.right)).frame(width: VerticalLayout.channelBarWidth)
