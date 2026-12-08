@@ -20,7 +20,7 @@ done
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create "${BINS[@]}" -output "$APP/Contents/MacOS/ApogeeBuddy"
-cp assets/InputIcon*.png assets/Duet3Icon*.png assets/AppIcon.icns "$APP/Contents/Resources/"
+cp assets/InputIcon*.png assets/Duet3Icon*.png assets/JamPlusIcon*.png assets/AppIcon.icns "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -38,7 +38,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
-    <key>NSMicrophoneUsageDescription</key><string>Apogee Buddy reads the Duet's inputs to display level meters. Audio is never recorded or stored.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Apogee Buddy reads the interface's inputs to display level meters. Audio is never recorded or stored.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Apogee Buddy measures the level of the audio played to your interface to display its output meter. Audio is never recorded or stored.</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

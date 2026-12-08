@@ -1,6 +1,6 @@
 # Third-party names and assets
 
-Apogee, Apogee Duet, Duet 3, Apogee Control 2, their product artwork and related
+Apogee, Apogee Duet, Duet 3, JAM Plus, Apogee Control 2, their product artwork and related
 marks are owned by their respective owners. This project is an independent
 utility and is not affiliated with, endorsed by, or sponsored by Apogee.
 

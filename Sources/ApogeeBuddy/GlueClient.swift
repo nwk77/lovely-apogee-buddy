@@ -20,6 +20,17 @@ final class GlueClient: ObservableObject {
     /// IN 1, IN 2 analog level setting (mic / instrument / line); empty until known.
     @Published private(set) var inputKinds: [GlueProtocol.InputKind] = []
 
+    /// Preamp gain of an analog input in its current mode.
+    struct InputGainState: Equatable {
+        var gainDB: Double
+        var range: ClosedRange<Double>
+    }
+
+    /// Per analog input: the gain of the active mode; nil for line level (no preamp gain) or while unknown.
+    @Published private(set) var inputGains: [InputGainState?] = []
+    static let micGainRange: ClosedRange<Double> = 0...65
+    static let instrumentGainRange: ClosedRange<Double> = 0...45
+
     /// The channel the hardware knob is assumed to be controlling.
     enum KnobTarget: Hashable { case main, headphone, input(Int) }
 
@@ -41,6 +52,12 @@ final class GlueClient: ObservableObject {
     private var muteIndex: UInt32 = 0
     private var inputKindChannels: [UInt32: Int] = [:]
     private var knobIndices: [UInt32: KnobTarget] = [:]
+
+    /// The two preamp gains of an input; which one applies depends on its analog level setting.
+    private enum GainSlot: Hashable { case mic(Int), instrument(Int) }
+    private var gainSlotByIndex: [UInt32: GainSlot] = [:]
+    private var gainPathBySlot: [GainSlot: String] = [:]
+    private var gainBySlot: [GainSlot: Double] = [:]
     private var meterSeen = false
     private var wakeAttempted = false
     private var meterCheckWork: DispatchWorkItem?
@@ -91,6 +108,35 @@ final class GlueClient: ObservableObject {
     private func registerKnobActivity(_ target: KnobTarget) {
         if let until = localChangeUntil[target], Date() < until { return }
         if knobTarget != target { knobTarget = target }
+    }
+
+    func setInputGain(channel: Int, _ db: Double) {
+        guard status == .ready, channel < inputGains.count, let state = inputGains[channel], db.isFinite,
+              let slot = gainSlot(channel: channel), let path = gainPathBySlot[slot] else { return }
+        let clamped = min(max(db, state.range.lowerBound), state.range.upperBound)
+        gainBySlot[slot] = clamped
+        publishInputGains()
+        noteLocalChange(.input(channel))
+        send(GlueProtocol.setPropertyFrame(path: path, double: clamped))
+    }
+
+    private func gainSlot(channel: Int) -> GainSlot? {
+        guard channel < inputKinds.count else { return nil }
+        switch inputKinds[channel] {
+        case .mic: return .mic(channel)
+        case .instrument: return .instrument(channel)
+        case .line, .unknown: return nil
+        }
+    }
+
+    private func publishInputGains() {
+        let gains: [InputGainState?] = (0..<Self.analogInputCount).map { channel in
+            guard let slot = gainSlot(channel: channel), let db = gainBySlot[slot] else { return nil }
+            let range: ClosedRange<Double>
+            if case .mic = slot { range = Self.micGainRange } else { range = Self.instrumentGainRange }
+            return InputGainState(gainDB: db, range: range)
+        }
+        if gains != inputGains { inputGains = gains }
     }
 
     func toggleHeadphoneMute() {
@@ -211,6 +257,12 @@ final class GlueClient: ObservableObject {
             if let target = knobIndices[update.index] { registerKnobActivity(target) }
             if let channel = inputKindChannels[update.index], channel < inputKinds.count, let raw = update.value.double {
                 inputKinds[channel] = GlueProtocol.InputKind(analogRefLevel: Int(raw))
+                publishInputGains()
+                return
+            }
+            if let slot = gainSlotByIndex[update.index], let db = update.value.double {
+                gainBySlot[slot] = db
+                publishInputGains()
                 return
             }
             guard var state = headphone else { return }
@@ -251,6 +303,7 @@ final class GlueClient: ObservableObject {
             deviceUID = nil
             headphone = nil
             inputKinds = []
+            inputGains = []
             status = .unavailable
             return
         }
@@ -273,14 +326,24 @@ final class GlueClient: ObservableObject {
             GlueProtocol.propertyIndex("/dev/\(duet.type)/hwout/hwout0/gain"): .main,
             gainIndex: .headphone,
         ]
+        gainSlotByIndex = [:]
+        gainPathBySlot = [:]
+        gainBySlot = [:]
         for channel in 0..<Self.analogInputCount {
             for settings in ["micSettings", "instSettings"] {
                 guard let node = inputs?.child("hwin\(channel)")?.child(settings) else { continue }
                 for model in node.children where model.properties["gain"] != nil {
-                    knobIndices[GlueProtocol.propertyIndex("/dev/\(duet.type)/hwin/hwin\(channel)/\(settings)/\(model.type)/gain")] = .input(channel)
+                    let path = "/dev/\(duet.type)/hwin/hwin\(channel)/\(settings)/\(model.type)/gain"
+                    let index = GlueProtocol.propertyIndex(path)
+                    knobIndices[index] = .input(channel)
+                    let slot: GainSlot = settings == "micSettings" ? .mic(channel) : .instrument(channel)
+                    gainSlotByIndex[index] = slot
+                    gainPathBySlot[slot] = path
+                    if let db = model.properties["gain"]?.double { gainBySlot[slot] = db }
                 }
             }
         }
+        publishInputGains()
         status = .ready
         scheduleMeterCheck(apps: root.child("Apps"))
     }

@@ -46,8 +46,8 @@ enum VolumeKeyDecoder {
     }
 }
 
-/// Volume keys in 1 dB steps: F10/F11/F12 control SP (while the Duet is the default output, like the system
-/// keys, whose steps are 4 dB), Cmd + F10/F11/F12 control the headphone output.
+/// Volume keys in 1 dB steps: F10/F11/F12 control SP (while the interface is the default output, like the system
+/// keys, whose steps are 4 dB), Cmd + F10/F11/F12 control the headphone output (Glue models only).
 ///
 /// Swallowing the keys needs an active event tap, which macOS only allows with Accessibility access.
 @MainActor
@@ -73,15 +73,15 @@ final class VolumeKeys: ObservableObject {
     private var consumed = Set<Int>()
     private var lastStep = Date.distantPast
     private weak var glue: GlueClient?
-    private weak var duet: DuetController?
+    private weak var device: DeviceController?
 
     init() {
         isEnabled = UserDefaults.standard.bool(forKey: Self.defaultsKey)
     }
 
-    func attach(glue: GlueClient, duet: DuetController) {
+    func attach(glue: GlueClient, device: DeviceController) {
         self.glue = glue
-        self.duet = duet
+        self.device = device
         apply(prompt: false)
     }
 
@@ -195,14 +195,14 @@ final class VolumeKeys: ObservableObject {
     private func adjust(_ target: VolumeKeyTarget, _ action: VolumeKeyAction, isRepeat: Bool) -> Bool {
         switch target {
         case .speaker:
-            guard let duet, duet.isConnected, duet.canSetVolume, duet.isDefaultOutput else { return false }
+            guard let device, device.isConnected, device.canSetVolume, device.isDefaultOutput else { return false }
             switch action {
             case .mute:
-                guard duet.canMute else { return false }
-                if !isRepeat { duet.toggleMute() }
+                guard device.canMute else { return false }
+                if !isRepeat { device.toggleMute() }
             case .up, .down:
                 if throttled(isRepeat) { return true }
-                duet.stepVolume(by: action == .up ? 1 : -1)
+                device.stepVolume(by: action == .up ? 1 : -1)
             }
         case .headphone:
             guard let glue, glue.status == .ready, let headphone = glue.headphone else { return false }

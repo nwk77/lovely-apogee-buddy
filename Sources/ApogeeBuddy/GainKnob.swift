@@ -8,6 +8,10 @@ struct GainKnob: NSViewRepresentable {
     var range: ClosedRange<Double>
     var isEnabled: Bool
     var muted: Bool
+    /// The input or output is clipping: a red dot appears in the middle of the dial (ring and value are unchanged).
+    var clipped = false
+    /// False for a read-only dial that only reports clipping (inputs without a gain control).
+    var showsValue = true
     var accessibilityLabel: String
     var onChange: (Double) -> Void
 
@@ -18,6 +22,8 @@ struct GainKnob: NSViewRepresentable {
         view.range = range
         view.isEnabledState = isEnabled
         view.muted = muted
+        view.clipped = clipped
+        view.showsValue = showsValue
         view.setAccessibilityLabel(accessibilityLabel)
         view.setValue(value)
     }
@@ -28,6 +34,8 @@ final class KnobView: NSView {
     var range: ClosedRange<Double> = -64...0 { didSet { if range != oldValue { needsDisplay = true } } }
     var isEnabledState = true { didSet { if isEnabledState != oldValue { needsDisplay = true } } }
     var muted = false { didSet { if muted != oldValue { needsDisplay = true } } }
+    var clipped = false { didSet { if clipped != oldValue { needsDisplay = true } } }
+    var showsValue = true { didSet { if showsValue != oldValue { needsDisplay = true } } }
 
     private(set) var value: Double = 0
     private var dragStartY: CGFloat = 0
@@ -138,6 +146,12 @@ final class KnobView: NSView {
         let span = range.upperBound - range.lowerBound
         let fraction = span > 0 ? min(max((value - range.lowerBound) / span, 0), 1) : 0
         let ringRadius = radius - Self.ringWidth / 2 - 0.5
+        if clipped {
+            // A red dot in the middle, kept clear of the ring; the ring and the value keep their colours.
+            let dot = ringRadius - Self.ringWidth / 2 - 3
+            NSColor.systemRed.withAlphaComponent(0.85).setFill()
+            NSBezierPath(ovalIn: NSRect(x: center.x - dot, y: center.y - dot, width: dot * 2, height: dot * 2)).fill()
+        }
         // AppKit arcs use degrees counter-clockwise from 3 o'clock; convert from clock angles and sweep clockwise.
         let startAngle = 90 - Self.ringStart
         func arc(sweepFraction: Double) -> NSBezierPath {
@@ -158,6 +172,7 @@ final class KnobView: NSView {
             arc(sweepFraction: fraction).stroke()
         }
 
+        guard showsValue else { return }
         let text = isEnabledState ? "\(Int(value.rounded()))" : "—"
         let color: NSColor = !isEnabledState || muted ? .tertiaryLabelColor : .labelColor
         let attributes: [NSAttributedString.Key: Any] = [

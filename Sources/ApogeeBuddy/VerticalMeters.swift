@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Geometry of the vertical layout: four equally spaced columns: IN 1, IN 2, SP (Main), HP.
-/// Each column, top to bottom: knob (or clip light), meter, icon, name.
+/// Geometry of the vertical layout: equally spaced columns (IN 1, IN 2, SP, HP on a Duet), sized for four.
+/// Each column, top to bottom: knob (inputs: it also shows clipping), meter, icon, name.
 enum VerticalLayout {
     static let columnWidth: CGFloat = 46
     static let iconRowHeight: CGFloat = 18
@@ -32,12 +32,17 @@ struct VerticalMeters: View {
         VStack(alignment: .leading, spacing: VerticalLayout.gap) {
             HStack(alignment: .top, spacing: 0) {
                 ForEach(0..<inputCount, id: \.self) { index in
-                    InputColumn(levels: levels, index: index, kind: inputs.kind(at: index), isActive: inputs.activeInput == index)
+                    InputColumn(
+                        levels: levels, index: index, kind: inputs.kind(at: index),
+                        isActive: inputs.activeInput == index, gain: inputs.gain(at: index)
+                    )
                 }
                 ForEach(outputs) { channel in
                     OutputColumn(channel: channel, levels: levels)
                 }
             }
+            // Models with fewer than four columns stay centred in the panel.
+            .frame(maxWidth: .infinity)
             switch notice {
             case .permission: MicrophonePermissionNotice()
             case .unreadable:
@@ -55,6 +60,7 @@ private struct InputColumn: View {
     let index: Int
     let kind: GlueProtocol.InputKind?
     let isActive: Bool
+    let gain: InputGainControl?
 
     private var reading: MeterReading {
         index < levels.snapshot.inputs.count ? levels.snapshot.inputs[index] : MeterReading()
@@ -62,12 +68,21 @@ private struct InputColumn: View {
 
     var body: some View {
         VStack(spacing: VerticalLayout.gap) {
-            // Sits where the output columns have their knob.
-            Circle()
-                .fill(reading.clipped ? Color.red : Color.secondary.opacity(0.25))
-                .frame(width: 8, height: 8)
-                .frame(height: Layout.knobSize)
-                .help("Clip")
+            // The knob slot doubles as the clip indicator: the dial turns red while the input clips. Inputs without
+            // a gain control get a read-only dial.
+            GainKnob(
+                value: gain?.gainDB ?? 0,
+                range: gain?.range ?? -64...0,
+                isEnabled: gain?.canSet ?? false,
+                muted: false,
+                clipped: reading.clipped,
+                showsValue: gain != nil,
+                accessibilityLabel: "IN \(index + 1) gain",
+                onChange: gain?.onChange ?? { _ in }
+            )
+            .frame(width: Layout.knobSize, height: Layout.knobSize)
+            .help(reading.clipped ? "Clipping" : "")
+            .accessibilityValue(reading.clipped ? "Clipping" : "")
             MeterBar(reading: reading)
                 .frame(width: VerticalLayout.meterWidth, height: VerticalLayout.meterHeight)
             // Fixed height so a taller glyph (the guitar) can't change the column's layout.
@@ -84,7 +99,14 @@ private struct InputColumn: View {
 
 private struct OutputColumn: View {
     let channel: OutputChannel
-    let levels: MeterLevels
+    @ObservedObject var levels: MeterLevels
+
+    /// The output hit full scale recently (pre-fader level, like the meter); a muted output shows no level.
+    private var isClipping: Bool {
+        guard !channel.muted, let index = channel.meterIndex else { return false }
+        let clips = levels.snapshot.outputClips
+        return index < clips.count && clips[index]
+    }
 
     var body: some View {
         VStack(spacing: VerticalLayout.gap) {
@@ -93,12 +115,18 @@ private struct OutputColumn: View {
                 range: channel.range,
                 isEnabled: channel.canSetGain,
                 muted: channel.muted,
+                clipped: isClipping,
                 accessibilityLabel: "\(channel.label) level",
                 onChange: channel.onGain
             )
             .frame(width: Layout.knobSize, height: Layout.knobSize)
+            .help(isClipping ? "Clipping" : "")
 
-            OutputColumnMeters(levels: levels, meterIndex: channel.meterIndex, muted: channel.muted)
+            if channel.showsMeter {
+                OutputColumnMeters(levels: levels, meterIndex: channel.meterIndex, muted: channel.muted)
+            } else {
+                Color.clear.frame(height: VerticalLayout.meterHeight)
+            }
 
             Button(action: channel.onMute) {
                 Image(systemName: channel.muted ? "speaker.slash.fill" : channel.icon)

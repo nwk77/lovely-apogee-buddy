@@ -6,11 +6,12 @@ independently, and crisp live meters show every input and output. The interface
 is inspired by Apogee Control 2 but uses public Core Audio APIs wherever
 possible.
 
-> **Tested with the Apogee Duet 3.** Other Apogee interfaces may work but have
-> not been verified; device detection currently matches Duet models by name.
+> **Tested with the Apogee Duet 3 and JAM Plus.** Other Apogee interfaces may work
+> but have not been verified; device detection matches Duet models by name and
+> JAM Plus by name or USB product ID.
 
 > 一款设计精美的 Apogee 音频接口 macOS 菜单栏轻量控制器：旋钮分别调节扬声器和耳机音量，
-> 实时电平表显示每一路输入输出。目前仅在 Apogee Duet 3 上测试；其他型号不保证可用。
+> 实时电平表显示每一路输入输出。目前在 Apogee Duet 3 和 JAM Plus 上测试；其他型号不保证可用。
 
 > **Independent project:** Lovely Apogee Buddy is not affiliated with or endorsed by
 > Apogee. The private ApogeeGlue protocol was reverse-engineered for local
@@ -27,7 +28,7 @@ possible.
 - **Independent HP output:** gain and mute through Apogee's local
   `ApogeeGlue` service.
 - **Live meters:** SP and HP pre-fader stereo meters plus IN 1 / IN 2 peak
-  meters, peak hold, and clip indicators.
+  meters, peak hold, and clipping shown by the input's knob turning red.
 - **Menu-bar meter:** the device icon shows SP L/R activity, falls back to HP
   while SP is muted, and clears when both outputs are muted.
 - **Volume readout:** the icon's speaker ring briefly displays a changed
@@ -65,11 +66,34 @@ disconnected. 菜单栏图标本身就是迷你电平表，从左到右依次为
 
 *Screenshots are rendered from the app's real interface with sample levels.*
 
+## Supported devices
+
+| | Duet 3 | JAM Plus |
+|---|---|---|
+| Output volume and mute | Core Audio (SP) | Core Audio (OUT) |
+| Independent headphone output (HP) | ApogeeGlue | – |
+| Input gain knob | ApogeeGlue (Mic 0–65 dB, Instrument 0–45 dB; none on Line) | Core Audio (IN 1) |
+| Input meters | ApogeeGlue, or the input stream as a fallback | Input stream (asks for Microphone permission) |
+| Output meters | ApogeeGlue | Tap of the audio played to the device (macOS 14.2+) |
+| Menu-bar meter | ApogeeGlue (SP L/R) | The three LEDs show the OUT level (2 level + red over) |
+| Input type icons | ApogeeGlue | Fixed instrument icon |
+
+The panel header and the menu-bar icon show the connected model (Duet 3 or JAM Plus);
+while the interface is unplugged they keep showing the last one that was connected.
+
+ApogeeGlue (installed with Apogee Control 2) doesn't know the JAM Plus, so it
+is controlled through standard Core Audio only. Its OUT meter measures what apps
+play to the interface with a Core Audio process tap, before the interface's volume;
+macOS asks once for System Audio Recording access, nothing is recorded, and the
+tapped audio still plays normally. Without that access, or on macOS 13 and 14.0–14.1,
+the OUT meter and the menu-bar LEDs stay dark. The tap runs while the interface is
+connected, so macOS shows its audio-recording indicator.
+
 ## Requirements
 
 - macOS 13 or later
-- An Apogee audio interface (tested with the Duet 3)
-- Apogee Control 2 installed if HP control and Glue meters are needed
+- An Apogee Duet 3 or JAM Plus (other Apogee interfaces are unverified)
+- Apogee Control 2 installed if Duet HP control and Glue meters are needed
 - Accessibility permission only when the optional Hotkeys feature is enabled
 
 SP control uses Core Audio and still works without Apogee's background service.

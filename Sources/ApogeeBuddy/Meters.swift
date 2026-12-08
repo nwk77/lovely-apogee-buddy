@@ -4,7 +4,7 @@ import CoreAudio
 import Foundation
 import os
 
-/// Runs a HAL IOProc on the Duet's input streams and accumulates per-channel peak values.
+/// Runs a HAL IOProc on the interface's input streams and accumulates per-channel peak values.
 /// The realtime callback never blocks: it only try-locks and skips a cycle if the UI is reading.
 final class InputPeakTap {
     static let maxChannels = 8
@@ -100,6 +100,8 @@ final class MeterLevels: ObservableObject {
         var inputs: [MeterReading] = []
         /// Main, HP left/right levels in dBFS with meter ballistics, pre-fader; empty when unavailable (Glue only).
         var outputs: [GlueProtocol.StereoLevel] = []
+        /// Per output: a channel hit full scale within the last couple of seconds.
+        var outputClips: [Bool] = []
     }
 
     @Published fileprivate(set) var snapshot = Snapshot()
@@ -150,6 +152,9 @@ final class MeterModel: ObservableObject {
     @Published private(set) var source: Source = .none
 
     private let tap = InputPeakTap()
+    /// Output levels for interfaces without Glue.
+    private let outputTap = OutputPeakTap()
+    private var outputDeviceUID: String?
     private var timer: Timer?
     private var lastTick = Date()
     private var holdUntil: [Date] = []
@@ -162,6 +167,8 @@ final class MeterModel: ObservableObject {
     private var pendingOutputPeaks: [GlueProtocol.StereoLevel] = []
     /// Over-LED hold per output (SP, HP) and channel (left, right).
     private var iconOverUntil = Array(repeating: [Date.distantPast, Date.distantPast], count: 2)
+    /// When each output's clip indication (the knob turning red) ends.
+    private var outputClipUntil = Array(repeating: Date.distantPast, count: 2)
 
     init() {
         access = Self.currentAccess()
@@ -170,12 +177,15 @@ final class MeterModel: ObservableObject {
     /// True only when the microphone fallback is needed and the user has not allowed it.
     var blockedByPermission: Bool { source == .tap && access == .denied }
 
-    /// Levels are metered whenever the Duet is connected (the menu bar icon shows SP or HP);
+    /// Levels are metered whenever the interface is connected (the menu bar icon shows SP or HP);
     /// the microphone fallback and the full tick rate are only used while the panel is open.
-    func update(device: AudioObjectID?, channelCount: Int, glue: GlueClient.Status) {
-        let changed = device != self.device || glue != glueStatus
+    /// `outputTapUID` is set for interfaces whose output levels can't come from Glue: the output is then metered by
+    /// tapping what apps play to that device, for as long as the device is connected (the menu bar icon shows it).
+    func update(device: AudioObjectID?, channelCount: Int, glue: GlueClient.Status, outputTapUID: String? = nil) {
+        let changed = device != self.device || glue != glueStatus || outputTapUID != outputDeviceUID
         self.device = device
         glueStatus = glue
+        outputDeviceUID = outputTapUID
         resize(to: channelCount)
         if changed { reconfigure() }
     }
@@ -188,7 +198,8 @@ final class MeterModel: ObservableObject {
             timer?.invalidate()
             startTimer()
         } else {
-            reconfigure()
+            // The output tap keeps running; only the microphone fallback follows the panel.
+            reconfigure(keepOutputTap: true)
         }
     }
 
@@ -202,8 +213,8 @@ final class MeterModel: ObservableObject {
         }
     }
 
-    private func reconfigure() {
-        stop()
+    private func reconfigure(keepOutputTap: Bool = false) {
+        stop(keepOutputTap: keepOutputTap)
         guard let device else { return }
         switch glueStatus {
         case .ready:
@@ -211,6 +222,7 @@ final class MeterModel: ObservableObject {
             failed = false
             startTimer()
         case .unavailable:
+            startOutputTap()
             guard visible else { return }
             source = .tap
             startTap(device)
@@ -218,6 +230,11 @@ final class MeterModel: ObservableObject {
             // Wait for Glue before touching the microphone, so the system mic indicator doesn't flash.
             source = .none
         }
+    }
+
+    private func startOutputTap() {
+        guard let uid = outputDeviceUID, outputTap.isRunning || outputTap.start(deviceUID: uid) else { return }
+        startTimer()
     }
 
     private func startTap(_ device: AudioObjectID) {
@@ -233,13 +250,14 @@ final class MeterModel: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.access = granted ? .granted : .denied
-                    if granted, self.source == .tap { self.reconfigure() }
+                    if granted, self.source == .tap { self.reconfigure(keepOutputTap: true) }
                 }
             }
         }
     }
 
     private func startTimer() {
+        timer?.invalidate()
         lastTick = Date()
         let timer = Timer(timeInterval: visible ? Self.panelInterval : Self.iconInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -248,14 +266,18 @@ final class MeterModel: ObservableObject {
         self.timer = timer
     }
 
-    private func stop() {
+    private func stop(keepOutputTap: Bool = false) {
         timer?.invalidate()
         timer = nil
         tap.stop()
+        if !keepOutputTap { outputTap.stop() }
         source = .none
         glueFrame = GlueProtocol.MeterFrame(inputs: [], outputs: [])
         channels = channels.map { _ in MeterReading() }
-        outputs = []
+        if !keepOutputTap {
+            outputs = []
+            outputClipUntil = outputClipUntil.map { _ in .distantPast }
+        }
         pendingOutputPeaks = []
         publish()
     }
@@ -264,7 +286,10 @@ final class MeterModel: ObservableObject {
         let sp = iconLEDs(output: 0), hp = iconLEDs(output: 1)
         if sp != icon.sp { icon.sp = sp }
         if hp != icon.hp { icon.hp = hp }
-        let next = MeterLevels.Snapshot(inputs: channels, outputs: outputs)
+        let now = Date()
+        let next = MeterLevels.Snapshot(
+            inputs: channels, outputs: outputs,
+            outputClips: outputs.indices.map { $0 < outputClipUntil.count && now < outputClipUntil[$0] })
         if next != levels.snapshot { levels.snapshot = next }
     }
 
@@ -306,7 +331,24 @@ final class MeterModel: ObservableObject {
         }
         channels = next
         if source == .glue { tickOutputs(dt: dt, now: now) }
+        if outputTap.isRunning { tickTappedOutput(dt: dt, now: now) }
         publish()
+    }
+
+    /// The tapped output as a single stereo level (index 0), with the same ballistics as the Glue outputs.
+    private func tickTappedOutput(dt: Float, now: Date) {
+        let floor = Self.floorDB
+        let peaks = outputTap.drain()
+        for (channel, peak) in peaks.prefix(2).enumerated() where peak >= 0.999 {
+            iconOverUntil[0][channel] = now.addingTimeInterval(Self.iconOverSeconds)
+            outputClipUntil[0] = now.addingTimeInterval(Self.clipSeconds)
+        }
+        func db(_ linear: Float) -> Float { linear > 0 ? max(20 * log10(linear), floor) : floor }
+        let left = peaks.first.map(db) ?? floor
+        let right = peaks.count > 1 ? db(peaks[1]) : left
+        let previous = outputs.first ?? GlueProtocol.StereoLevel(left: floor, right: floor)
+        let fall = Self.fallRateDBPerSecond * dt
+        outputs = [GlueProtocol.StereoLevel(left: max(left, previous.left - fall), right: max(right, previous.right - fall))]
     }
 
     private func tickOutputs(dt: Float, now: Date) {
@@ -319,6 +361,7 @@ final class MeterModel: ObservableObject {
         for (output, peak) in pendingOutputPeaks.prefix(iconOverUntil.count).enumerated() {
             for (channel, raw) in [peak.left, peak.right].enumerated() where raw >= Self.clipDB {
                 iconOverUntil[output][channel] = now.addingTimeInterval(Self.iconOverSeconds)
+                outputClipUntil[output] = now.addingTimeInterval(Self.clipSeconds)
             }
         }
         let peaks = pendingOutputPeaks.isEmpty ? glueFrame.outputs : pendingOutputPeaks
@@ -330,7 +373,7 @@ final class MeterModel: ObservableObject {
     }
 
     private func iconLEDs(output: Int) -> IconLEDs {
-        guard source == .glue, output < outputs.count else { return IconLEDs() }
+        guard source == .glue || outputTap.isRunning, output < outputs.count else { return IconLEDs() }
         let level = outputs[output]
         func lit(_ db: Float) -> Int { Self.ledThresholds.filter { db >= $0 }.count }
         let now = Date()

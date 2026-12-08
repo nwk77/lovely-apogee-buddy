@@ -10,6 +10,8 @@ struct OutputChannel: Identifiable {
     let range: ClosedRange<Double>
     /// Index into `MeterLevels.snapshot.outputs`; nil shows no level.
     let meterIndex: Int?
+    /// False for outputs that have no level source at all, which leaves the meter area empty instead of drawing dead bars.
+    var showsMeter = true
     /// The hardware knob is (probably) controlling this channel.
     let isActive: Bool
     let muted: Bool
@@ -21,11 +23,23 @@ struct OutputChannel: Identifiable {
     let onGain: (Double) -> Void
 }
 
+/// A Core Audio input gain knob for one input column.
+struct InputGainControl {
+    let gainDB: Double
+    let range: ClosedRange<Double>
+    let canSet: Bool
+    let onChange: (Double) -> Void
+}
+
 /// What the input columns need besides the meter readings themselves.
 struct InputContext {
     let kinds: [GlueProtocol.InputKind]
     let glueUnavailable: Bool
     let activeInput: Int?
+    /// Gain knob per input; nil where the input has no gain control (line level, or unknown).
+    var gains: [InputGainControl?] = []
+
+    func gain(at index: Int) -> InputGainControl? { index < gains.count ? gains[index] : nil }
 
     /// nil = not known yet: leave the icon blank rather than guess, so it never flips from a wrong icon.
     /// Without Apogee's service the setting can't be read at all, so fall back to the mic icon.
@@ -99,7 +113,7 @@ enum Layout {
 }
 
 struct PanelView: View {
-    @EnvironmentObject private var duet: DuetController
+    @EnvironmentObject private var device: DeviceController
     @EnvironmentObject private var meters: MeterModel
     @EnvironmentObject private var loginItem: LoginItem
     @EnvironmentObject private var glue: GlueClient
@@ -110,16 +124,16 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             Divider()
-            if duet.isConnected {
+            if device.isConnected {
                 VerticalMeters(
                     outputs: outputChannels,
                     inputs: inputContext,
-                    inputCount: duet.inputChannels,
+                    inputCount: device.inputChannels,
                     levels: meters.levels,
                     notice: meters.blockedByPermission ? .permission : meters.failed ? .unreadable : nil
                 )
             } else {
-                Text("Connect your Apogee Duet via USB.")
+                Text("Connect your Apogee Duet or JAM Plus via USB.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -135,58 +149,60 @@ struct PanelView: View {
         // panel visibility is applied directly from the window-visibility callback.
         .background(WindowVisibilityObserver { visible in
             if visible {
-                duet.reloadValues()
+                device.reloadValues()
                 loginItem.refresh()
                 keys.refresh()
             }
             readout.panelVisible = visible
             applyActivity(visible: visible)
         })
-        .onChange(of: duet.deviceID) { _ in syncActivity() }
-        .onChange(of: duet.inputChannels) { _ in syncActivity() }
+        .onChange(of: device.deviceID) { _ in syncActivity() }
+        .onChange(of: device.inputChannels) { _ in syncActivity() }
         .onChange(of: glue.status) { _ in syncActivity() }
     }
 
     private func applyActivity(visible: Bool) {
         meters.setPanelVisible(visible)
-        LiveActivity.sync(duet: duet, glue: glue, meters: meters)
+        LiveActivity.sync(device: device, glue: glue, meters: meters)
     }
 
     private func syncActivity() {
         // Deferred so model changes are never published from inside a SwiftUI view update.
-        DispatchQueue.main.async { LiveActivity.sync(duet: duet, glue: glue, meters: meters) }
+        DispatchQueue.main.async { LiveActivity.sync(device: device, glue: glue, meters: meters) }
     }
 
     private var header: some View {
         HStack(spacing: 8) {
-            DeviceIcon()
+            DeviceIcon(model: device.displayModel)
                 .frame(width: Layout.iconWidth)
-            Text(duet.isConnected ? duet.name : "Duet")
+            Text(device.isConnected ? device.name : "Apogee")
                 .font(.headline)
             Spacer()
-            if duet.isConnected, duet.sampleRate > 0 {
-                Text(Self.formatRate(duet.sampleRate))
+            if device.isConnected, device.sampleRate > 0 {
+                Text(Self.formatRate(device.sampleRate))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
             Circle()
-                .fill(duet.isConnected ? Color.green : Color.secondary.opacity(0.4))
+                .fill(device.isConnected ? Color.green : Color.secondary.opacity(0.4))
                 .frame(width: 8, height: 8)
-                .help(duet.isConnected ? "Connected" : "Not connected")
+                .help(device.isConnected ? "Connected" : "Not connected")
         }
     }
 
-    /// SP and HP.
+    /// SP and HP (Glue models), or the single output of a Core Audio-only model.
     private var outputChannels: [OutputChannel] {
+        let model = device.model ?? .duet
         var channels = [OutputChannel(
-            id: "main", label: "SP", icon: "hifispeaker",
-            gainDB: Double(duet.volumeDB),
-            range: Double(duet.volumeRangeDB.lowerBound)...Double(duet.volumeRangeDB.upperBound),
-            meterIndex: 0, isActive: glue.knobTarget == .main,
-            muted: duet.isMuted, canMute: duet.canMute, canSetGain: duet.canSetVolume, hint: nil,
-            onMute: duet.toggleMute,
-            onGain: { [duet, glue] in duet.setVolumeDB(Float($0)); glue.noteLocalChange(.main) }
+            id: "main", label: model.outputLabel, icon: model.outputIcon,
+            gainDB: Double(device.volumeDB),
+            range: Double(device.volumeRangeDB.lowerBound)...Double(device.volumeRangeDB.upperBound),
+            meterIndex: 0, showsMeter: model.usesGlue || OutputPeakTap.isSupported, isActive: glue.knobTarget == .main,
+            muted: device.isMuted, canMute: device.canMute, canSetGain: device.canSetVolume, hint: nil,
+            onMute: device.toggleMute,
+            onGain: { [device, glue] in device.setVolumeDB(Float($0)); glue.noteLocalChange(.main) }
         )]
+        guard model.usesGlue else { return channels }
         if let hp = glue.headphone, glue.status == .ready {
             channels.append(OutputChannel(
                 id: "hp", label: "HP", icon: "headphones",
@@ -210,10 +226,31 @@ struct PanelView: View {
     }
 
     private var inputContext: InputContext {
-        InputContext(
+        let model = device.model ?? .duet
+        let gain = device.inputGain.map { gain in
+            InputGainControl(
+                gainDB: Double(gain.dB),
+                range: Double(gain.range.lowerBound)...Double(gain.range.upperBound),
+                canSet: gain.canSet,
+                onChange: { [device] in device.setInputGainDB(Float($0)) }
+            )
+        }
+        guard model.usesGlue else {
+            return InputContext(kinds: model.fixedInputKinds, glueUnavailable: false, activeInput: nil, gains: [gain])
+        }
+        let glueGains = glue.inputGains.enumerated().map { channel, state in
+            state.map { state in
+                InputGainControl(
+                    gainDB: state.gainDB, range: state.range, canSet: glue.status == .ready,
+                    onChange: { [glue] in glue.setInputGain(channel: channel, $0) }
+                )
+            }
+        }
+        return InputContext(
             kinds: glue.inputKinds,
             glueUnavailable: glue.status == .unavailable,
-            activeInput: { if case .input(let channel) = glue.knobTarget { channel } else { nil } }()
+            activeInput: { if case .input(let channel) = glue.knobTarget { channel } else { nil } }(),
+            gains: glueGains
         )
     }
 
@@ -257,16 +294,18 @@ struct PanelView: View {
     }
 }
 
-/// The Duet 3 mark shown in the header: a template image from the app bundle (tinted like the other icons),
+/// The device mark shown in the header: a template image from the app bundle (tinted like the other icons),
 /// with an SF Symbol as fallback.
 private struct DeviceIcon: View {
+    let model: DeviceModel
+
     var body: some View {
-        if let image = NSImage(named: "Duet3Icon") {
+        if let image = NSImage(named: model.headerImage) {
             Image(nsImage: image)
                 .renderingMode(.template)
                 .foregroundStyle(.secondary)
         } else {
-            Image(systemName: "hifispeaker.fill")
+            Image(systemName: model.headerSymbol)
                 .foregroundStyle(.secondary)
         }
     }

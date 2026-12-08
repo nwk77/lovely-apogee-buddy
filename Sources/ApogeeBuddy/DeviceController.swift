@@ -1,11 +1,25 @@
 import CoreAudio
 import Foundation
 
-/// Tracks the connected Apogee Duet and exposes its standard Core Audio output controls.
+/// IN 1's gain as Core Audio reports it.
+struct InputGain: Equatable {
+    var dB: Float
+    var range: ClosedRange<Float>
+    var canSet: Bool
+}
+
+/// Tracks the connected Apogee interface and exposes its standard Core Audio controls.
 @MainActor
-final class DuetController: ObservableObject {
+final class DeviceController: ObservableObject {
     @Published private(set) var deviceID: AudioObjectID?
-    @Published private(set) var name = "Duet"
+    @Published private(set) var model: DeviceModel?
+    @Published private(set) var deviceUID: String?
+    /// The connected model, else the last one seen, so the icons keep matching the user's hardware while it is unplugged.
+    @Published private(set) var displayModel: DeviceModel =
+        UserDefaults.standard.string(forKey: "lastDeviceModel").flatMap(DeviceModel.init(rawValue:)) ?? .duet
+    @Published private(set) var name = "Apogee"
+    /// nil unless the model has a Core Audio input gain (see `DeviceModel.hasCoreAudioInputGain`).
+    @Published private(set) var inputGain: InputGain?
     @Published private(set) var sampleRate: Double = 0
     @Published private(set) var inputChannels = 2
     @Published private(set) var volume: Float = 0
@@ -24,6 +38,9 @@ final class DuetController: ObservableObject {
     private let outMute = CA.address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput)
     private let nominalRate = CA.address(kAudioDevicePropertyNominalSampleRate)
     private let streamConfigIn = CA.address(kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeInput)
+    private let inGainScalar = CA.address(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeInput, 1)
+    private let inGainDB = CA.address(kAudioDevicePropertyVolumeDecibels, kAudioObjectPropertyScopeInput, 1)
+    private let inGainRange = CA.address(kAudioDevicePropertyVolumeRangeDecibels, kAudioObjectPropertyScopeInput, 1)
 
     init() {
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
@@ -51,7 +68,15 @@ final class DuetController: ObservableObject {
         reloadValues()
     }
 
-    /// Whether macOS currently sends system audio (and its volume keys) to the Duet.
+    func setInputGainDB(_ value: Float) {
+        guard let id = deviceID, let gain = inputGain, gain.canSet else { return }
+        let clamped = min(max(value, gain.range.lowerBound), gain.range.upperBound)
+        inputGain?.dB = clamped
+        CA.set(id, inGainDB, Float32(clamped))
+        reloadValues()
+    }
+
+    /// Whether macOS currently sends system audio (and its volume keys) to the interface.
     var isDefaultOutput: Bool {
         guard let id = deviceID else { return false }
         let address = CA.address(kAudioHardwarePropertyDefaultOutputDevice)
@@ -76,35 +101,56 @@ final class DuetController: ObservableObject {
         isMuted = (CA.get(id, outMute, initial: UInt32(0)) ?? 0) != 0
         sampleRate = CA.get(id, nominalRate, initial: Float64(0)) ?? 0
         inputChannels = max(CA.inputChannelCount(id), 0)
+        if model?.hasCoreAudioInputGain == true, inputGain != nil {
+            let dB = CA.get(id, inGainDB, initial: Float32(0)) ?? 0
+            if inputGain?.dB != dB { inputGain?.dB = dB }
+        }
     }
 
     private func locateDevice() {
-        let found = CA.allDevices.first { id in
-            let manufacturer = CA.string(id, kAudioObjectPropertyManufacturer) ?? ""
-            let deviceName = CA.string(id, kAudioObjectPropertyName) ?? ""
-            return manufacturer.localizedCaseInsensitiveContains("Apogee")
-                && deviceName.localizedCaseInsensitiveContains("Duet")
+        var found: (id: AudioObjectID, model: DeviceModel)?
+        for id in CA.allDevices {
+            let model = DeviceModel.match(
+                manufacturer: CA.string(id, kAudioObjectPropertyManufacturer) ?? "",
+                name: CA.string(id, kAudioObjectPropertyName) ?? "",
+                modelUID: CA.string(id, kAudioDevicePropertyModelUID) ?? ""
+            )
+            if let model { found = (id, model); break }
         }
-        guard found != deviceID else { return }
-        attach(to: found)
+        guard found?.id != deviceID else { return }
+        attach(to: found?.id, model: found?.model)
     }
 
-    private func attach(to id: AudioObjectID?) {
+    private func attach(to id: AudioObjectID?, model: DeviceModel?) {
         removeDeviceListeners()
         deviceID = id
-        guard let id else {
+        self.model = model
+        deviceUID = id.flatMap { CA.string($0, kAudioDevicePropertyDeviceUID) }
+        if let model {
+            displayModel = model
+            UserDefaults.standard.set(model.rawValue, forKey: "lastDeviceModel")
+        }
+        inputGain = nil
+        guard let id, let model else {
             canSetVolume = false
             canMute = false
             return
         }
-        name = CA.string(id, kAudioObjectPropertyName) ?? "Duet"
+        name = CA.string(id, kAudioObjectPropertyName) ?? model.fallbackName
+        if model.hasCoreAudioInputGain, CA.has(id, inGainDB) {
+            var range: ClosedRange<Float> = -64...0
+            if let r = CA.get(id, inGainRange, initial: AudioValueRange()), r.mMinimum < r.mMaximum {
+                range = Float(r.mMinimum)...Float(r.mMaximum)
+            }
+            inputGain = InputGain(dB: 0, range: range, canSet: CA.isSettable(id, inGainDB))
+        }
         canSetVolume = CA.isSettable(id, outVolumeDB)
         let rangeAddress = CA.address(kAudioDevicePropertyVolumeRangeDecibels, kAudioObjectPropertyScopeOutput)
         if let range = CA.get(id, rangeAddress, initial: AudioValueRange()), range.mMinimum < range.mMaximum {
             volumeRangeDB = Float(range.mMinimum)...Float(range.mMaximum)
         }
         canMute = CA.isSettable(id, outMute)
-        for addr in [outVolumeScalar, outMute, nominalRate, streamConfigIn] where CA.has(id, addr) {
+        for addr in [outVolumeScalar, outMute, nominalRate, streamConfigIn, inGainScalar] where CA.has(id, addr) {
             addDeviceListener(id, addr)
         }
         reloadValues()
