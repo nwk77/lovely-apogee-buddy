@@ -144,7 +144,7 @@ scripts/build-app.sh --install
 scripts/make-dmg.sh
 ```
 
-The disk image is written to `build/Apogee-Buddy-1.1.0.dmg` and contains the app
+The disk image is written to `build/Apogee-Buddy-1.1.1.dmg` and contains the app
 plus an `Applications` alias for drag-and-drop installation.
 
 Ad-hoc signing is intended for local use. Gatekeeper can block it on another
@@ -183,8 +183,34 @@ meters are disabled. A first panel connection after reboot may briefly register
 as Apogee Control 2 to wake the meter stream without requiring Control 2 to be
 opened.
 
-Unsupported Apogee features include phantom power, input mode/gain control, DSP
-mixer settings, and other Control 2 configuration.
+Unsupported Apogee features include phantom power, switching an input between
+Mic / Instrument / Line, DSP mixer settings, and other Control 2 configuration.
+
+### HP level after sleep (Duet 3)
+
+After the Mac sleeps and wakes, ApogeeGlue can forget the headphone state and
+report 0 dB / unmuted while the Duet 3 itself is unchanged. Apogee Control 2
+shows the same wrong value, SP is not affected, and only restarting ApogeeGlue
+(or rebooting) makes it read the hardware again. This was reproduced without
+Apogee Buddy or Control 2 running, so it is a bug in Apogee's software.
+
+Apogee Buddy can restart ApogeeGlue after every wake, but ApogeeGlue runs as
+root, so this needs a one-time, optional setup that lets your account run
+exactly one command without a password:
+
+```bash
+sudo bash "/Applications/Apogee Buddy.app/Contents/Resources/install-glue-reset.sh"
+```
+
+The panel shows a "Fix wrong HP level after sleep…" link (Duet 3 only) that
+copies this command until the rule is installed. The rule is written to
+`/etc/sudoers.d/apogee-buddy-glue-reset` and allows only
+`/bin/launchctl kickstart -k system/com.apogeedigital.apogeeglue`. Remove it with
+the same command plus `--uninstall`. Without the rule Apogee Buddy changes nothing
+on your system. Restarting ApogeeGlue takes a few seconds and does not re-enumerate
+the Duet (checked in the system log); an open Apogee Control 2 loses its connection
+meanwhile and may need to be reopened. To restart it by hand:
+`sudo launchctl kickstart -k system/com.apogeedigital.apogeeglue`.
 
 ## Development
 

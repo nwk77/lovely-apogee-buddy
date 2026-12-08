@@ -60,6 +60,10 @@ final class GlueClient: ObservableObject {
     private var gainBySlot: [GainSlot: Double] = [:]
     private var meterSeen = false
     private var wakeAttempted = false
+    /// While a planned ApogeeGlue restart is under way, losing the connection is expected: the status stays
+    /// `.connecting` (so meters don't fall back to the microphone) until Glue is back.
+    private var restartExpectedUntil = Date.distantPast
+    private static let restartGrace: TimeInterval = 30
     private var meterCheckWork: DispatchWorkItem?
     /// How long a ready connection may stay without meter data before we wake the stream up.
     private static let meterCheckDelay: TimeInterval = 1.5
@@ -71,6 +75,22 @@ final class GlueClient: ObservableObject {
 
     private var gainPath: String? { deviceUID.map { "/dev/\($0)/hwout/hwout1/gain" } }
     private var mutePath: String? { deviceUID.map { "/dev/\($0)/hwout/hwout1/mute" } }
+
+    /// Call right before ApogeeGlue is restarted on purpose. A freshly started Glue streams no meters until
+    /// Control 2 has registered, so the wake-up registration is allowed to run again.
+    func expectRestart() {
+        restartExpectedUntil = Date().addingTimeInterval(Self.restartGrace)
+        meterSeen = false
+        wakeAttempted = false
+    }
+
+    func cancelExpectedRestart() {
+        restartExpectedUntil = .distantPast
+    }
+
+    private func markUnavailable() {
+        status = Date() < restartExpectedUntil ? .connecting : .unavailable
+    }
 
     func setActive(_ active: Bool) {
         guard active != isActive else { return }
@@ -152,7 +172,7 @@ final class GlueClient: ObservableObject {
         disconnect()
         guard isActive else { return }
         guard portIndex < GlueProtocol.ports.count else {
-            status = .unavailable
+            markUnavailable()
             scheduleRetry()
             return
         }
@@ -214,7 +234,7 @@ final class GlueClient: ObservableObject {
     private func dropConnection() {
         disconnect()
         guard isActive else { return }
-        status = .unavailable
+        markUnavailable()
         scheduleRetry()
     }
 
@@ -304,7 +324,13 @@ final class GlueClient: ObservableObject {
             headphone = nil
             inputKinds = []
             inputGains = []
-            status = .unavailable
+            if Date() < restartExpectedUntil {
+                // A restarted Glue publishes its tree before it has found the device again.
+                status = .connecting
+                scheduleRetry()
+            } else {
+                status = .unavailable
+            }
             return
         }
         deviceUID = duet.type
@@ -344,6 +370,7 @@ final class GlueClient: ObservableObject {
             }
         }
         publishInputGains()
+        restartExpectedUntil = .distantPast
         status = .ready
         scheduleMeterCheck(apps: root.child("Apps"))
     }

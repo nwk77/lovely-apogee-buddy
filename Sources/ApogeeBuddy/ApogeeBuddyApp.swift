@@ -8,6 +8,7 @@ struct ApogeeBuddyApp: App {
     @StateObject private var glue = GlueClient()
     @StateObject private var keys = VolumeKeys()
     @StateObject private var readout = VolumeReadout()
+    @StateObject private var recovery = GlueRecovery()
 
     var body: some Scene {
         MenuBarExtra {
@@ -18,8 +19,9 @@ struct ApogeeBuddyApp: App {
                 .environmentObject(glue)
                 .environmentObject(keys)
                 .environmentObject(readout)
+                .environmentObject(recovery)
         } label: {
-            MenuBarLabel(device: device, glue: glue, meters: meters, icon: meters.icon, keys: keys, readout: readout)
+            MenuBarLabel(device: device, glue: glue, meters: meters, icon: meters.icon, keys: keys, readout: readout, recovery: recovery)
         }
         .menuBarExtraStyle(.window)
     }
@@ -33,12 +35,14 @@ private struct MenuBarLabel: View {
     @ObservedObject var icon: IconMeterState
     let keys: VolumeKeys
     @ObservedObject var readout: VolumeReadout
+    let recovery: GlueRecovery
 
     var body: some View {
         Image(nsImage: MenuBarIcon.image(for: iconState, model: device.displayModel, leds: leds, readout: readout.text))
             .accessibilityLabel(device.isConnected ? "\(device.name)" : "Apogee interface not connected")
             .onAppear {
                 keys.attach(glue: glue, device: device)
+                recovery.attach(device: device, glue: glue)
                 observeLevels()
                 sync()
             }

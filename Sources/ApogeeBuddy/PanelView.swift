@@ -119,6 +119,7 @@ struct PanelView: View {
     @EnvironmentObject private var glue: GlueClient
     @EnvironmentObject private var keys: VolumeKeys
     @EnvironmentObject private var readout: VolumeReadout
+    @EnvironmentObject private var recovery: GlueRecovery
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -152,6 +153,7 @@ struct PanelView: View {
                 device.reloadValues()
                 loginItem.refresh()
                 keys.refresh()
+                recovery.refresh()
             }
             readout.panelVisible = visible
             applyActivity(visible: visible)
@@ -276,6 +278,13 @@ struct PanelView: View {
                 Button("Allow in Accessibility Settings…", action: keys.openAccessibilitySettings)
                     .buttonStyle(.link)
                     .font(.caption)
+            }
+            if device.model?.usesGlue == true, recovery.isInstalled == false {
+                Button(recovery.commandCopied ? "Command copied: paste it in Terminal" : "Fix wrong HP level after sleep…",
+                       action: recovery.copySetupCommand)
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .help("After the Mac wakes, Apogee's service can forget the headphone level and report 0 dB. This copies a one-time setup command that lets Apogee Buddy restart that service after each wake.")
             }
             if loginItem.needsApproval {
                 Button("Approve in Login Items Settings…", action: loginItem.openSettings)

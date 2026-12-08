@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP_NAME="Apogee Buddy"
 BUNDLE_ID="${BUNDLE_ID:-local.apogee-buddy}"
-VERSION="${VERSION:-1.1.0}"
+VERSION="${VERSION:-1.1.1}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"   # "-" = ad-hoc; set to a "Developer ID Application: …" identity to distribute
 APP="build/${APP_NAME}.app"
 
@@ -20,7 +20,7 @@ done
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create "${BINS[@]}" -output "$APP/Contents/MacOS/ApogeeBuddy"
-cp assets/InputIcon*.png assets/Duet3Icon*.png assets/JamPlusIcon*.png assets/AppIcon.icns "$APP/Contents/Resources/"
+cp assets/InputIcon*.png assets/Duet3Icon*.png assets/JamPlusIcon*.png assets/AppIcon.icns scripts/install-glue-reset.sh "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
