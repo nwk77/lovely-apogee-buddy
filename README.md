@@ -186,23 +186,24 @@ opened.
 Unsupported Apogee features include phantom power, switching an input between
 Mic / Instrument / Line, DSP mixer settings, and other Control 2 configuration.
 
-### HP level after sleep (Duet 3)
+### Wrong level or mute state after sleep (Duet 3)
 
-After the Mac sleeps and wakes, ApogeeGlue can forget the headphone state and
-report 0 dB / unmuted while the Duet 3 itself is unchanged. Apogee Control 2
-shows the same wrong value, SP is not affected, and only restarting ApogeeGlue
-(or rebooting) makes it read the hardware again. This was reproduced without
-Apogee Buddy or Control 2 running, so it is a bug in Apogee's software.
+After the Mac sleeps and wakes, ApogeeGlue can lose the Duet 3's output state.
+A muted output (SP or HP) is then shown as unmuted, for example HP at 0 dB
+instead of -64 dB muted, while the Duet 3 itself is unchanged. Apogee Control 2
+shows the same wrong values, and only restarting ApogeeGlue (or rebooting)
+makes it read the hardware again. The HP case was reproduced without Apogee
+Buddy or Control 2 running, so it is a bug in Apogee's software.
 
-Apogee Buddy can restart ApogeeGlue after every wake, but ApogeeGlue runs as
-root, so this needs a one-time, optional setup that lets your account run
-exactly one command without a password:
+Apogee Buddy fixes this by restarting ApogeeGlue after every wake, so the panel
+shows the correct state again. ApogeeGlue runs as root, so this needs a one-time,
+optional setup that lets your account run exactly one command without a password:
 
 ```bash
 sudo bash "/Applications/Apogee Buddy.app/Contents/Resources/install-glue-reset.sh"
 ```
 
-The panel shows a "Fix wrong HP level after sleep…" link (Duet 3 only) that
+The panel shows a "Fix wrong level after sleep…" link (Duet 3 only) that
 copies this command until the rule is installed. The rule is written to
 `/etc/sudoers.d/apogee-buddy-glue-reset` and allows only
 `/bin/launchctl kickstart -k system/com.apogeedigital.apogeeglue`. Remove it with

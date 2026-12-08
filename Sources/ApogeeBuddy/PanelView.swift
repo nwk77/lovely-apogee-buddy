@@ -280,11 +280,11 @@ struct PanelView: View {
                     .font(.caption)
             }
             if device.model?.usesGlue == true, recovery.isInstalled == false {
-                Button(recovery.commandCopied ? "Command copied: paste it in Terminal" : "Fix wrong HP level after sleep…",
+                Button(recovery.commandCopied ? "Command copied: paste it in Terminal" : "Fix wrong level after sleep…",
                        action: recovery.copySetupCommand)
                     .buttonStyle(.link)
                     .font(.caption)
-                    .help("After the Mac wakes, Apogee's service can forget the headphone level and report 0 dB. This copies a one-time setup command that lets Apogee Buddy restart that service after each wake.")
+                    .help("After the Mac wakes, Apogee's service can forget the output state (level and mute) and report it wrongly. This copies a one-time setup command that lets Apogee Buddy restart that service after each wake.")
             }
             if loginItem.needsApproval {
                 Button("Approve in Login Items Settings…", action: loginItem.openSettings)
