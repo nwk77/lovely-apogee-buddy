@@ -23,7 +23,8 @@ currently has no third-party package dependencies.
 ## Manual checks
 
 This app depends on Apogee Control 2's local `ApogeeGlue` service and a
-connected Duet 3 for complete manual testing. When changing device control or
+connected Apogee interface (so far only the Duet 3 has been tested) for complete
+manual testing. When changing device control or
 the menu-bar UI, please verify:
 
 - SP and HP gain/mute independently

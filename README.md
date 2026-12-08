@@ -1,8 +1,16 @@
 # Apogee Buddy
 
-A lightweight macOS menu-bar utility for monitoring and controlling an Apogee
-Duet 3. The interface is inspired by Apogee Control 2 but uses public Core
-Audio APIs wherever possible.
+A beautifully designed, lightweight macOS menu-bar controller for Apogee audio
+interfaces. Elegant gain knobs set the speaker and headphone volume
+independently, and crisp live meters show every input and output. The interface
+is inspired by Apogee Control 2 but uses public Core Audio APIs wherever
+possible.
+
+> **Tested with the Apogee Duet 3.** Other Apogee interfaces may work but have
+> not been verified; device detection currently matches Duet models by name.
+
+> 一款设计精美的 Apogee 音频接口 macOS 菜单栏轻量控制器：旋钮分别调节扬声器和耳机音量，
+> 实时电平表显示每一路输入输出。目前仅在 Apogee Duet 3 上测试；其他型号不保证可用。
 
 > **Independent project:** Apogee Buddy is not affiliated with or endorsed by
 > Apogee. The private ApogeeGlue protocol was reverse-engineered for local
@@ -16,11 +24,11 @@ Audio APIs wherever possible.
   `ApogeeGlue` service.
 - **Live meters:** SP and HP pre-fader stereo meters plus IN 1 / IN 2 peak
   meters, peak hold, and clip indicators.
-- **Menu-bar meter:** the Duet 3 icon shows SP L/R activity, falls back to HP
+- **Menu-bar meter:** the device icon shows SP L/R activity, falls back to HP
   while SP is muted, and clears when both outputs are muted.
 - **Volume readout:** the icon's speaker ring briefly displays a changed
   SP/HP value in dB.
-- **Hotkeys:** optional 1 dB F10/F11/F12 control for SP (Duet must be the
+- **Hotkeys:** optional 1 dB F10/F11/F12 control for SP (the interface must be the
   default output), with Command + F10/F11/F12 controlling HP.
 - **Hardware-knob indication:** inferred from gain changes reported by
   ApogeeGlue.
@@ -28,14 +36,14 @@ Audio APIs wherever possible.
 - **Native menu-bar UI:** one vertical IN 1, IN 2, SP, HP layout with light
   and dark appearance support.
 
-The Glue connection and meters remain active while the Duet is connected so
+The Glue connection and meters remain active while the interface is connected so
 the menu-bar meter still works with the panel closed. Metering runs at 12 Hz
 with the panel closed and 30 Hz while open (normally below 1% CPU).
 
 ## Requirements
 
 - macOS 13 or later
-- An Apogee Duet 3
+- An Apogee audio interface (tested with the Duet 3)
 - Apogee Control 2 installed if HP control and Glue meters are needed
 - Accessibility permission only when the optional Hotkeys feature is enabled
 
@@ -101,7 +109,7 @@ That script uses Pillow and `iconutil`.
 
 ## How HP control works
 
-Core Audio exposes SP volume and mute, but not the Duet's independent HP level.
+Core Audio exposes SP volume and mute, but not the independent HP level.
 ApogeeBuddy connects only to ApogeeGlue on `127.0.0.1` and exchanges the local
 private protocol implemented in
 [`GlueProtocol.swift`](Sources/ApogeeBuddy/GlueProtocol.swift).
