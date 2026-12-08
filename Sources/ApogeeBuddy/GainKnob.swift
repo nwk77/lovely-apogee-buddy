@@ -50,7 +50,7 @@ final class KnobView: NSView {
     /// Clock angles, clockwise from 12 o'clock: the light bar runs from 7 o'clock through 12 to 5 o'clock.
     private static let ringStart = 210.0
     private static let ringSweep = 300.0
-    private static let ringWidth: CGFloat = 3
+    private static let ringWidth: CGFloat = 2.5
 
     override var isFlipped: Bool { false }
     override var acceptsFirstResponder: Bool { isEnabledState }
@@ -148,7 +148,7 @@ final class KnobView: NSView {
         let ringRadius = radius - Self.ringWidth / 2 - 0.5
         if clipped {
             // A red dot in the middle, kept clear of the ring; the ring and the value keep their colours.
-            let dot = ringRadius - Self.ringWidth / 2 - 3
+            let dot = ringRadius - Self.ringWidth / 2 - 2.5
             NSColor.systemRed.withAlphaComponent(0.85).setFill()
             NSBezierPath(ovalIn: NSRect(x: center.x - dot, y: center.y - dot, width: dot * 2, height: dot * 2)).fill()
         }
@@ -176,7 +176,7 @@ final class KnobView: NSView {
         let text = isEnabledState ? "\(Int(value.rounded()))" : "—"
         let color: NSColor = !isEnabledState || muted ? .tertiaryLabelColor : .labelColor
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .medium),
             .foregroundColor: color,
         ]
         let label = NSAttributedString(string: text, attributes: attributes)

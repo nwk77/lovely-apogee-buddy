@@ -109,7 +109,7 @@ struct RadioToggleStyle: ToggleStyle {
 enum Layout {
     static let panelPadding: CGFloat = 12
     static let iconWidth: CGFloat = 16
-    static let knobSize: CGFloat = 30
+    static let knobSize: CGFloat = 26
 }
 
 struct PanelView: View {
