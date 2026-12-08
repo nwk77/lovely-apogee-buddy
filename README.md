@@ -1,4 +1,4 @@
-# Apogee Buddy
+# Lovely Apogee Buddy
 
 A beautifully designed, lightweight macOS menu-bar controller for Apogee audio
 interfaces. Elegant gain knobs set the speaker and headphone volume
@@ -12,9 +12,13 @@ possible.
 > 一款设计精美的 Apogee 音频接口 macOS 菜单栏轻量控制器：旋钮分别调节扬声器和耳机音量，
 > 实时电平表显示每一路输入输出。目前仅在 Apogee Duet 3 上测试；其他型号不保证可用。
 
-> **Independent project:** Apogee Buddy is not affiliated with or endorsed by
+> **Independent project:** Lovely Apogee Buddy is not affiliated with or endorsed by
 > Apogee. The private ApogeeGlue protocol was reverse-engineered for local
 > interoperability and may change with an Apogee software or firmware update.
+
+<p align="center">
+  <img src="docs/images/panel.png" alt="Lovely Apogee Buddy control panel in light and dark appearance" width="720">
+</p>
 
 ## Highlights
 
@@ -39,6 +43,27 @@ possible.
 The Glue connection and meters remain active while the interface is connected so
 the menu-bar meter still works with the panel closed. Metering runs at 12 Hz
 with the panel closed and 30 Hz while open (normally below 1% CPU).
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/images/states.png" alt="Muted SP, active HP knob and clip indicator" width="720">
+</p>
+
+The panel at a glance: a muted SP output with its meters cleared, the HP knob
+highlighted because the hardware knob is adjusting it, and a red clip light on
+IN 2. 面板一览：SP 已静音（电平表清空）、HP 旋钮高亮（硬件旋钮正在调节它）、IN 2 出现红色削波灯。
+
+<p align="center">
+  <img src="docs/images/menu-bar.png" alt="Menu-bar icon states in light and dark menu bars" width="720">
+</p>
+
+The menu-bar icon is a tiny level meter. From left to right: idle, rising level,
+loud signal, Over (red LED), a dB readout while the volume changes, muted, and
+disconnected. 菜单栏图标本身就是迷你电平表，从左到右依次为：无信号、电平上升、较大信号、
+过载（红灯）、调音量时显示分贝数、静音、未连接。
+
+*Screenshots are rendered from the app's real interface with sample levels.*
 
 ## Requirements
 
@@ -110,7 +135,7 @@ That script uses Pillow and `iconutil`.
 ## How HP control works
 
 Core Audio exposes SP volume and mute, but not the independent HP level.
-ApogeeBuddy connects only to ApogeeGlue on `127.0.0.1` and exchanges the local
+Lovely Apogee Buddy connects only to ApogeeGlue on `127.0.0.1` and exchanges the local
 private protocol implemented in
 [`GlueProtocol.swift`](Sources/ApogeeBuddy/GlueProtocol.swift).
 
