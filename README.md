@@ -1,8 +1,8 @@
 # Lovely Apogee Buddy
 
 A beautifully designed, lightweight macOS menu-bar controller for Apogee audio
-interfaces. Elegant gain knobs set the speaker and headphone volume
-independently, and crisp live meters show every input and output. The interface
+interfaces. Elegant gain knobs set the input gain and the speaker and headphone
+volume independently, and crisp live meters show every input and output. The interface
 is inspired by Apogee Control 2 but uses public Core Audio APIs wherever
 possible.
 
@@ -11,7 +11,7 @@ possible.
 > JAM Plus by name or USB product ID.
 
 > 一款设计精美的 Apogee 音频接口 macOS 菜单栏轻量控制器：旋钮分别调节扬声器和耳机音量，
-> 实时电平表显示每一路输入输出。目前在 Apogee Duet 3 和 JAM Plus 上测试；其他型号不保证可用。
+> 实时电平表显示每一路输入输出。支持 Duet 3 与 JAM Plus。目前在 Apogee Duet 3 和 JAM Plus 上测试；其他型号不保证可用。
 
 > **Independent project:** Lovely Apogee Buddy is not affiliated with or endorsed by
 > Apogee. The private ApogeeGlue protocol was reverse-engineered for local
@@ -27,10 +27,15 @@ possible.
   Core Audio/system changes.
 - **Independent HP output:** gain and mute through Apogee's local
   `ApogeeGlue` service.
-- **Live meters:** SP and HP pre-fader stereo meters plus IN 1 / IN 2 peak
-  meters, peak hold, and clipping shown by the input's knob turning red.
-- **Menu-bar meter:** the device icon shows SP L/R activity, falls back to HP
-  while SP is muted, and clears when both outputs are muted.
+- **Input gain knobs:** the Duet 3's IN 1 / IN 2 knobs show and set the Mic or
+  Instrument preamp gain (none on Line); the JAM Plus's IN knob sets its input gain.
+- **Live meters:** SP and HP pre-fader stereo meters plus input peak meters
+  with peak hold. A red dot in the middle of a knob marks a clipping input or output.
+- **Menu-bar meter:** the device icon shows SP L/R activity (JAM Plus: the OUT
+  level on its three LEDs), falls back to HP while SP is muted, and clears when
+  both outputs are muted.
+- **Two devices:** the panel and icons follow the connected Duet 3 or JAM Plus
+  (see [Supported devices](#supported-devices)).
 - **Volume readout:** the icon's speaker ring briefly displays a changed
   SP/HP value in dB.
 - **Hotkeys:** optional 1 dB F10/F11/F12 control for SP (the interface must be the
@@ -38,8 +43,8 @@ possible.
 - **Hardware-knob indication:** inferred from gain changes reported by
   ApogeeGlue.
 - **Autostart:** opt into launch at login through macOS `SMAppService`.
-- **Native menu-bar UI:** one vertical IN 1, IN 2, SP, HP layout with light
-  and dark appearance support.
+- **Native menu-bar UI:** one vertical layout (Duet 3: IN 1, IN 2, SP, HP;
+  JAM Plus: IN, OUT) with light and dark appearance support.
 
 The Glue connection and meters remain active while the interface is connected so
 the menu-bar meter still works with the panel closed. Metering runs at 12 Hz
@@ -48,21 +53,31 @@ with the panel closed and 30 Hz while open (normally below 1% CPU).
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/states.png" alt="Muted SP, active HP knob and clip indicator" width="720">
+  <img src="docs/images/states.png" alt="Muted SP, active HP knob and a clipping input" width="720">
 </p>
 
 The panel at a glance: a muted SP output with its meters cleared, the HP knob
-highlighted because the hardware knob is adjusting it, and a red clip light on
-IN 2. 面板一览：SP 已静音（电平表清空）、HP 旋钮高亮（硬件旋钮正在调节它）、IN 2 出现红色削波灯。
+highlighted because the hardware knob is adjusting it, and a red dot in IN 2's
+knob because that input is clipping. The knobs of IN 1 / IN 2 show the preamp gain.
+面板一览：SP 已静音（电平表清空）、HP 旋钮高亮（硬件旋钮正在调节它）、IN 2 旋钮中央出现红点（该输入削波）。
+IN 1 / IN 2 的旋钮显示当前前级增益。
+
+<p align="center">
+  <img src="docs/images/panel-jam-plus.png" alt="Lovely Apogee Buddy panel for the JAM Plus in light and dark appearance" width="720">
+</p>
+
+The JAM Plus panel has one input (IN, with its gain knob) and one output (OUT).
+JAM Plus 面板只有一路输入（IN，带增益旋钮）和一路输出（OUT）。
 
 <p align="center">
   <img src="docs/images/menu-bar.png" alt="Menu-bar icon states in light and dark menu bars" width="720">
 </p>
 
-The menu-bar icon is a tiny level meter. From left to right: idle, rising level,
-loud signal, Over (red LED), a dB readout while the volume changes, muted, and
-disconnected. 菜单栏图标本身就是迷你电平表，从左到右依次为：无信号、电平上升、较大信号、
-过载（红灯）、调音量时显示分贝数、静音、未连接。
+The menu-bar icon is a tiny level meter, shown here for the Duet 3 (top two rows)
+and the JAM Plus (bottom two rows) in light and dark menu bars. From left to right:
+idle, rising level, loud signal, Over (red LED), a dB readout while the volume changes,
+muted, and disconnected. 菜单栏图标本身就是迷你电平表，上面两行是 Duet 3，下面两行是 JAM Plus；
+从左到右依次为：无信号、电平上升、较大信号、过载（红灯）、调音量时显示分贝数、静音、未连接。
 
 *Screenshots are rendered from the app's real interface with sample levels.*
 
