@@ -72,7 +72,7 @@ disconnected. 菜单栏图标本身就是迷你电平表，从左到右依次为
 |---|---|---|
 | Output volume and mute | Core Audio (SP) | Core Audio (OUT) |
 | Independent headphone output (HP) | ApogeeGlue | – |
-| Input gain knob | ApogeeGlue (Mic 0–65 dB, Instrument 0–45 dB; none on Line) | Core Audio (IN 1) |
+| Input gain knob | ApogeeGlue (Mic 0–65 dB, Instrument 0–45 dB; none on Line) | Core Audio (IN) |
 | Input meters | ApogeeGlue, or the input stream as a fallback | Input stream (asks for Microphone permission) |
 | Output meters | ApogeeGlue | Tap of the audio played to the device (macOS 14.2+) |
 | Menu-bar meter | ApogeeGlue (SP L/R) | The three LEDs show the OUT level (2 level + red over) |
@@ -129,7 +129,7 @@ scripts/build-app.sh --install
 scripts/make-dmg.sh
 ```
 
-The disk image is written to `build/Apogee-Buddy-1.0.0.dmg` and contains the app
+The disk image is written to `build/Apogee-Buddy-1.1.0.dmg` and contains the app
 plus an `Applications` alias for drag-and-drop installation.
 
 Ad-hoc signing is intended for local use. Gatekeeper can block it on another

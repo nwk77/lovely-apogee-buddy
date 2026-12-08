@@ -33,7 +33,7 @@ struct VerticalMeters: View {
             HStack(alignment: .top, spacing: 0) {
                 ForEach(0..<inputCount, id: \.self) { index in
                     InputColumn(
-                        levels: levels, index: index, kind: inputs.kind(at: index),
+                        levels: levels, index: index, label: inputCount == 1 ? "IN" : "IN \(index + 1)", kind: inputs.kind(at: index),
                         isActive: inputs.activeInput == index, gain: inputs.gain(at: index)
                     )
                 }
@@ -58,6 +58,8 @@ struct VerticalMeters: View {
 private struct InputColumn: View {
     @ObservedObject var levels: MeterLevels
     let index: Int
+    /// "IN" for a single-input interface, otherwise "IN 1", "IN 2", ...
+    let label: String
     let kind: GlueProtocol.InputKind?
     let isActive: Bool
     let gain: InputGainControl?
@@ -77,7 +79,7 @@ private struct InputColumn: View {
                 muted: false,
                 clipped: reading.clipped,
                 showsValue: gain != nil,
-                accessibilityLabel: "IN \(index + 1) gain",
+                accessibilityLabel: "\(label) gain",
                 onChange: gain?.onChange ?? { _ in }
             )
             .frame(width: Layout.knobSize, height: Layout.knobSize)
@@ -88,7 +90,7 @@ private struct InputColumn: View {
             // Fixed height so a taller glyph (the guitar) can't change the column's layout.
             InputIcon(kind: kind, isActive: isActive)
                 .frame(width: Layout.iconWidth, height: VerticalLayout.iconRowHeight)
-            Text("IN \(index + 1)")
+            Text(label)
                 .font(.caption)
                 .foregroundStyle(isActive ? Color.activeChannel : Color.secondary)
                 .frame(height: VerticalLayout.labelHeight)
