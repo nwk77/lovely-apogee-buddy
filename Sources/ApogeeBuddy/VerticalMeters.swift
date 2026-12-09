@@ -142,6 +142,43 @@ private struct InputColumn: View {
     }
 }
 
+/// The output's own icon; muted, it turns red and gets a diagonal slash across it (like the menu bar icon), with a
+/// gap cut around the slash so it stays legible over the glyph.
+private struct OutputIcon: View {
+    let name: String
+    let muted: Bool
+    let tint: Color
+
+    private struct Slash: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            path.move(to: CGPoint(x: rect.minX + 1, y: rect.minY + 1))
+            path.addLine(to: CGPoint(x: rect.maxX - 1, y: rect.maxY - 1))
+            return path
+        }
+    }
+
+    var body: some View {
+        if muted {
+            ZStack {
+                Image(systemName: name)
+                    .foregroundStyle(Color.red)
+                    .mask {
+                        ZStack {
+                            Color.white
+                            Slash().stroke(Color.black, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                                .blendMode(.destinationOut)
+                        }
+                        .compositingGroup()
+                    }
+                Slash().stroke(Color.red, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            }
+        } else {
+            Image(systemName: name).foregroundStyle(tint)
+        }
+    }
+}
+
 private struct OutputColumn: View {
     let channel: OutputChannel
     @ObservedObject var levels: MeterLevels
@@ -168,9 +205,9 @@ private struct OutputColumn: View {
             }
 
             Button(action: channel.onMute) {
-                Image(systemName: channel.muted ? "speaker.slash.fill" : channel.icon)
+                OutputIcon(name: channel.icon, muted: channel.muted,
+                           tint: channel.isActive ? Color.activeChannel : Color.primary)
                     .frame(width: Layout.iconWidth, height: VerticalLayout.iconRowHeight)
-                    .foregroundStyle(channel.muted ? Color.red : channel.isActive ? Color.activeChannel : Color.primary)
             }
             .buttonStyle(.borderless)
             .disabled(!channel.canMute)

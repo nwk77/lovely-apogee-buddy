@@ -69,14 +69,25 @@ final class FaderView: NSView {
         if isEnabledState { addCursorRect(bounds, cursor: Self.hoverCursor) }
     }
 
-    /// A pair of small up/down arrows, much smaller than the system's resize cursor, so it hides less of the
-    /// value in the thumb.
+    /// A pair of small up/down arrows, smaller than the system's resize cursor, so it hides less of the value in
+    /// the thumb.
     static let hoverCursor: NSCursor = {
-        let size = NSSize(width: 7, height: 11)
+        let size = NSSize(width: 9, height: 14)
         let image = NSImage(size: size, flipped: false) { _ in
+            let margin: CGFloat = 0.5, gap: CGFloat = 2
+            let arrowHeight = (size.height - 2 * margin - gap) / 2
+            let midX = size.width / 2
             let arrows = NSBezierPath()
-            arrows.move(to: NSPoint(x: 3.5, y: 10.5)); arrows.line(to: NSPoint(x: 6.5, y: 6.5)); arrows.line(to: NSPoint(x: 0.5, y: 6.5)); arrows.close()
-            arrows.move(to: NSPoint(x: 3.5, y: 0.5)); arrows.line(to: NSPoint(x: 6.5, y: 4.5)); arrows.line(to: NSPoint(x: 0.5, y: 4.5)); arrows.close()
+            let upBase = size.height - margin - arrowHeight
+            arrows.move(to: NSPoint(x: midX, y: size.height - margin))
+            arrows.line(to: NSPoint(x: size.width - margin, y: upBase))
+            arrows.line(to: NSPoint(x: margin, y: upBase))
+            arrows.close()
+            let downBase = margin + arrowHeight
+            arrows.move(to: NSPoint(x: midX, y: margin))
+            arrows.line(to: NSPoint(x: size.width - margin, y: downBase))
+            arrows.line(to: NSPoint(x: margin, y: downBase))
+            arrows.close()
             arrows.lineJoinStyle = .round
             NSColor.white.setStroke()
             arrows.lineWidth = 1.2
@@ -215,7 +226,7 @@ final class FaderView: NSView {
         shadow.shadowBlurRadius = 2.5
         shadow.shadowOffset = NSSize(width: 0, height: -1)
         shadow.set()
-        NSColor.white.withAlphaComponent((isDark ? 0.34 : 0.62) * dimmed).setFill()
+        NSColor.white.withAlphaComponent((isDark ? 0.5 : 0.62) * dimmed).setFill()
         NSBezierPath(ovalIn: thumb).fill()
         NSGraphicsContext.restoreGraphicsState()
 
@@ -225,7 +236,9 @@ final class FaderView: NSView {
         edge.stroke()
 
         let text = isEnabledState ? "\(Int(value.rounded()))" : "—"
-        let color: NSColor = !isEnabledState || muted ? .tertiaryLabelColor : .labelColor
+        // The thumb is light in both appearances (it sits over the green meter bars), so the value is dark text
+        // there too; a muted or disabled thumb is dimmed, and its value goes with it.
+        let color: NSColor = !isEnabledState || muted ? .tertiaryLabelColor : NSColor.black.withAlphaComponent(0.85)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .semibold),
             .foregroundColor: color,
