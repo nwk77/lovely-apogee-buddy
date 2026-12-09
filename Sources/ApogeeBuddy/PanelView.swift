@@ -109,7 +109,6 @@ struct RadioToggleStyle: ToggleStyle {
 enum Layout {
     static let panelPadding: CGFloat = 12
     static let iconWidth: CGFloat = 16
-    static let knobSize: CGFloat = 26
 }
 
 struct PanelView: View {
@@ -353,6 +352,8 @@ struct InputIcon: View {
 /// Vertical level bar, filling from the bottom.
 struct MeterBar: View {
     let reading: MeterReading
+    /// False inside a track, which is the bar's background.
+    var drawsBackground = true
 
     static func fraction(_ db: Float) -> CGFloat {
         CGFloat((db - MeterModel.floorDB) / -MeterModel.floorDB).clamped(to: 0...1)
@@ -362,7 +363,7 @@ struct MeterBar: View {
         GeometryReader { geo in
             let length = geo.size.height
             ZStack(alignment: .bottom) {
-                RoundedRectangle(cornerRadius: 2).fill(Color.secondary.opacity(0.2))
+                if drawsBackground { RoundedRectangle(cornerRadius: 2).fill(Color.secondary.opacity(0.2)) }
                 LinearGradient(
                     stops: [
                         .init(color: .green, location: 0),

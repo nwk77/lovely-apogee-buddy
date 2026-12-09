@@ -1,17 +1,25 @@
 import SwiftUI
 
 /// Geometry of the vertical layout: equally spaced columns (IN 1, IN 2, SP, HP on a Duet), sized for four.
-/// Each column, top to bottom: knob (inputs: it also shows clipping), meter, icon, name.
+/// Each column, top to bottom: the track (meter bars and the fader thumb), icon, name.
 enum VerticalLayout {
     static let columnWidth: CGFloat = 46
     static let iconRowHeight: CGFloat = 18
-    static let meterHeight: CGFloat = 112
     static let labelHeight: CGFloat = 12
     static let gap: CGFloat = 6
     /// A single input bar is as wide as the two thin output bars plus their gap.
     static let meterWidth: CGFloat = 9
     static let channelBarWidth: CGFloat = 4
     static let channelBarGap: CGFloat = 1
+
+    static let trackWidth: CGFloat = 28
+    static let trackHeight: CGFloat = 140
+    static let thumbDiameter: CGFloat = 22
+    static let thumbBottomInset: CGFloat = 4
+    /// Room above the thumb's travel for the clip tick.
+    static let thumbTopInset: CGFloat = 12
+    static let barsTopInset: CGFloat = 12
+    static let barsBottomInset: CGFloat = 7
 
     static var panelWidth: CGFloat { columnWidth * 4 + 2 * Layout.panelPadding }
 }
@@ -55,6 +63,47 @@ struct VerticalMeters: View {
     }
 }
 
+/// What a fader thumb needs; nil on a channel without a gain control.
+struct FaderSpec {
+    let value: Double
+    let range: ClosedRange<Double>
+    let isEnabled: Bool
+    let muted: Bool
+    let label: String
+    let onChange: (Double) -> Void
+}
+
+/// A translucent capsule holding the meter bars, a small clip tick at its top end and, over the bars, the fader
+/// thumb. The tick lights red while the channel clips.
+private struct ChannelTrack<Bars: View>: View {
+    let clipped: Bool
+    let fader: FaderSpec?
+    @ViewBuilder let bars: Bars
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            // Fill only: a hairline stroke around the rounded ends renders stray lines across them.
+            RoundedRectangle(cornerRadius: VerticalLayout.trackWidth / 2).fill(Color.primary.opacity(0.09))
+            bars
+                .padding(.top, VerticalLayout.barsTopInset)
+                .padding(.bottom, VerticalLayout.barsBottomInset)
+            Capsule()
+                .fill(clipped ? Color.red : Color.primary.opacity(0.2))
+                .frame(width: VerticalLayout.meterWidth, height: 3)
+                .padding(.top, 4)
+            if let fader {
+                GainFader(
+                    value: fader.value, range: fader.range, isEnabled: fader.isEnabled, muted: fader.muted,
+                    accessibilityLabel: fader.label, onChange: fader.onChange
+                )
+            }
+        }
+        .frame(width: VerticalLayout.trackWidth, height: VerticalLayout.trackHeight)
+        .help(clipped ? "Clipping" : "")
+        .accessibilityValue(clipped ? "Clipping" : "")
+    }
+}
+
 private struct InputColumn: View {
     @ObservedObject var levels: MeterLevels
     let index: Int
@@ -70,23 +119,17 @@ private struct InputColumn: View {
 
     var body: some View {
         VStack(spacing: VerticalLayout.gap) {
-            // The knob slot doubles as the clip indicator: the dial turns red while the input clips. Inputs without
-            // a gain control get a read-only dial.
-            GainKnob(
-                value: gain?.gainDB ?? 0,
-                range: gain?.range ?? -64...0,
-                isEnabled: gain?.canSet ?? false,
-                muted: false,
+            // No thumb where the input has no gain control (line level, or unknown).
+            ChannelTrack(
                 clipped: reading.clipped,
-                showsValue: gain != nil,
-                accessibilityLabel: "\(label) gain",
-                onChange: gain?.onChange ?? { _ in }
-            )
-            .frame(width: Layout.knobSize, height: Layout.knobSize)
-            .help(reading.clipped ? "Clipping" : "")
-            .accessibilityValue(reading.clipped ? "Clipping" : "")
-            MeterBar(reading: reading)
-                .frame(width: VerticalLayout.meterWidth, height: VerticalLayout.meterHeight)
+                fader: gain.map {
+                    FaderSpec(value: $0.gainDB, range: $0.range, isEnabled: $0.canSet, muted: false,
+                              label: "\(label) gain", onChange: $0.onChange)
+                }
+            ) {
+                MeterBar(reading: reading, drawsBackground: false)
+                    .frame(width: VerticalLayout.meterWidth)
+            }
             // Fixed height so a taller glyph (the guitar) can't change the column's layout.
             InputIcon(kind: kind, isActive: isActive)
                 .frame(width: Layout.iconWidth, height: VerticalLayout.iconRowHeight)
@@ -112,22 +155,16 @@ private struct OutputColumn: View {
 
     var body: some View {
         VStack(spacing: VerticalLayout.gap) {
-            GainKnob(
-                value: channel.gainDB,
-                range: channel.range,
-                isEnabled: channel.canSetGain,
-                muted: channel.muted,
+            ChannelTrack(
                 clipped: isClipping,
-                accessibilityLabel: "\(channel.label) level",
-                onChange: channel.onGain
-            )
-            .frame(width: Layout.knobSize, height: Layout.knobSize)
-            .help(isClipping ? "Clipping" : "")
-
-            if channel.showsMeter {
-                OutputColumnMeters(levels: levels, meterIndex: channel.meterIndex, muted: channel.muted)
-            } else {
-                Color.clear.frame(height: VerticalLayout.meterHeight)
+                fader: FaderSpec(
+                    value: channel.gainDB, range: channel.range, isEnabled: channel.canSetGain, muted: channel.muted,
+                    label: "\(channel.label) level", onChange: channel.onGain
+                )
+            ) {
+                if channel.showsMeter {
+                    OutputColumnMeters(levels: levels, meterIndex: channel.meterIndex, muted: channel.muted)
+                }
             }
 
             Button(action: channel.onMute) {
@@ -161,9 +198,8 @@ private struct OutputColumnMeters: View {
         let outputs = levels.snapshot.outputs
         let level = muted ? nil : meterIndex.flatMap { $0 < outputs.count ? outputs[$0] : nil }
         HStack(spacing: VerticalLayout.channelBarGap) {
-            MeterBar(reading: .output(level?.left)).frame(width: VerticalLayout.channelBarWidth)
-            MeterBar(reading: .output(level?.right)).frame(width: VerticalLayout.channelBarWidth)
+            MeterBar(reading: .output(level?.left), drawsBackground: false).frame(width: VerticalLayout.channelBarWidth)
+            MeterBar(reading: .output(level?.right), drawsBackground: false).frame(width: VerticalLayout.channelBarWidth)
         }
-        .frame(height: VerticalLayout.meterHeight)
     }
 }

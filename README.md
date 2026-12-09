@@ -1,8 +1,9 @@
 # Lovely Apogee Buddy
 
 A beautifully designed, lightweight macOS menu-bar controller for Apogee audio
-interfaces. Elegant gain knobs set the input gain and the speaker and headphone
-volume independently, and crisp live meters show every input and output. The interface
+interfaces. Translucent faders float over crisp live meters: they set the input
+gain and the speaker and headphone volume independently, and every input and
+output has its own meter. The interface
 is inspired by Apogee Control 2 but uses public Core Audio APIs wherever
 possible.
 
@@ -27,10 +28,12 @@ possible.
   Core Audio/system changes.
 - **Independent HP output:** gain and mute through Apogee's local
   `ApogeeGlue` service.
-- **Input gain knobs:** the Duet 3's IN 1 / IN 2 knobs show and set the Mic or
-  Instrument preamp gain (none on Line); the JAM Plus's IN knob sets its input gain.
+- **Input gain faders:** the Duet 3's IN 1 / IN 2 faders show and set the Mic or
+  Instrument preamp gain (none on Line); the JAM Plus's IN fader sets its input gain.
 - **Live meters:** SP and HP pre-fader stereo meters plus input peak meters
-  with peak hold. A red dot in the middle of a knob marks a clipping input or output.
+  with peak hold. The fader thumb is a translucent disc over its meter, showing the
+  value in whole dB; drag it, click the track to jump, scroll, or hold Shift for fine
+  steps. The small tick at the top of a track turns red while that input or output clips.
 - **Menu-bar meter:** the device icon shows SP L/R activity (JAM Plus: the OUT
   level on its three LEDs), falls back to HP while SP is muted, and clears when
   both outputs are muted.
@@ -53,21 +56,22 @@ with the panel closed and 30 Hz while open (normally below 1% CPU).
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/states.png" alt="Muted SP, active HP knob and a clipping input" width="720">
+  <img src="docs/images/states.png" alt="Muted SP, active HP and a clipping input" width="720">
 </p>
 
-The panel at a glance: a muted SP output with its meters cleared, the HP knob
-highlighted because the hardware knob is adjusting it, and a red dot in IN 2's
-knob because that input is clipping. The knobs of IN 1 / IN 2 show the preamp gain.
-面板一览：SP 已静音（电平表清空）、HP 旋钮高亮（硬件旋钮正在调节它）、IN 2 旋钮中央出现红点（该输入削波）。
-IN 1 / IN 2 的旋钮显示当前前级增益。
+The panel at a glance: a muted SP output with its meters cleared, the HP icon and
+label highlighted because the hardware knob is adjusting it, and a red tick at the
+top of IN 2's track because that input is clipping. The thumbs of IN 1 / IN 2 show
+the preamp gain.
+面板一览：SP 已静音（电平表清空）、HP 图标和名称高亮（硬件旋钮正在调节它）、IN 2 轨道顶端的小刻度变红
+（该输入削波）。IN 1 / IN 2 的推子滑块显示当前前级增益。
 
 <p align="center">
   <img src="docs/images/panel-jam-plus.png" alt="Lovely Apogee Buddy panel for the JAM Plus in light and dark appearance" width="720">
 </p>
 
-The JAM Plus panel has one input (IN, with its gain knob) and one output (OUT).
-JAM Plus 面板只有一路输入（IN，带增益旋钮）和一路输出（OUT）。
+The JAM Plus panel has one input (IN, with its gain fader) and one output (OUT).
+JAM Plus 面板只有一路输入（IN，带增益推子）和一路输出（OUT）。
 
 <p align="center">
   <img src="docs/images/menu-bar.png" alt="Menu-bar icon states in light and dark menu bars" width="720">
@@ -87,7 +91,7 @@ muted, and disconnected. 菜单栏图标本身就是迷你电平表，上面两�
 |---|---|---|
 | Output volume and mute | Core Audio (SP) | Core Audio (OUT) |
 | Independent headphone output (HP) | ApogeeGlue | – |
-| Input gain knob | ApogeeGlue (Mic 0–65 dB, Instrument 0–45 dB; none on Line) | Core Audio (IN) |
+| Input gain fader | ApogeeGlue (Mic 0–65 dB, Instrument 0–45 dB; none on Line) | Core Audio (IN) |
 | Input meters | ApogeeGlue, or the input stream as a fallback | Input stream (asks for Microphone permission) |
 | Output meters | ApogeeGlue | Tap of the audio played to the device (macOS 14.2+) |
 | Menu-bar meter | ApogeeGlue (SP L/R) | The three LEDs show the OUT level (2 level + red over) |
