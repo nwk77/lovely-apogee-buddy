@@ -80,7 +80,6 @@ final class GlueClient: ObservableObject {
     /// Control 2 has registered, so the wake-up registration is allowed to run again.
     func expectRestart() {
         restartExpectedUntil = Date().addingTimeInterval(Self.restartGrace)
-        meterSeen = false
         wakeAttempted = false
     }
 
@@ -170,6 +169,9 @@ final class GlueClient: ObservableObject {
 
     private func connect() {
         disconnect()
+        // Whether meters flow is a property of this connection: the old Glue may keep streaming until it is
+        // restarted, and those frames must not count for the new one.
+        meterSeen = false
         guard isActive else { return }
         guard portIndex < GlueProtocol.ports.count else {
             markUnavailable()
@@ -234,6 +236,8 @@ final class GlueClient: ObservableObject {
     private func dropConnection() {
         disconnect()
         guard isActive else { return }
+        // Glue went away (restart, crash, sleep): whatever it comes back as may need waking again.
+        wakeAttempted = false
         markUnavailable()
         scheduleRetry()
     }
