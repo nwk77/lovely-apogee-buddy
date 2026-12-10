@@ -6,7 +6,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 APP_NAME="Apogee Buddy"
-VERSION="${VERSION:-1.2.1}"
+VERSION="${VERSION:-1.2.2}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 APP="build/${APP_NAME}.app"
 DMG="build/Apogee-Buddy-${VERSION}.dmg"
