@@ -83,7 +83,8 @@ extension Color {
     })
 }
 
-/// An empty circle with a dot in the middle that lights up green while the option is on.
+/// An empty circle with a dot in the middle that fills in while the option is on. Neutral rather than green, so it
+/// doesn't compete with the meters.
 struct RadioToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button {
@@ -93,7 +94,7 @@ struct RadioToggleStyle: ToggleStyle {
                 ZStack {
                     Circle().strokeBorder(Color.secondary, lineWidth: 1)
                     Circle()
-                        .fill(configuration.isOn ? Color.green : Color.secondary.opacity(0.25))
+                        .fill(configuration.isOn ? Color.primary.opacity(0.8) : Color.clear)
                         .padding(3)
                 }
                 .frame(width: 12, height: 12)
@@ -184,9 +185,12 @@ struct PanelView: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
+            let statusColor = device.isConnected ? Color.green : Color.secondary.opacity(0.4)
             Circle()
-                .fill(device.isConnected ? Color.green : Color.secondary.opacity(0.4))
-                .frame(width: 8, height: 8)
+                .fill(statusColor)
+                .frame(width: 6, height: 6)
+                .padding(2)
+                .background(Circle().fill(statusColor.opacity(0.25)))
                 .help(device.isConnected ? "Connected" : "Not connected")
         }
     }
@@ -271,7 +275,9 @@ struct PanelView: View {
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
-                    .controlSize(.small)
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             if keys.status == .needsPermission {
                 Button("Allow in Accessibility Settings…", action: keys.openAccessibilitySettings)

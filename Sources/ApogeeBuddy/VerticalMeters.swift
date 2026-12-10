@@ -14,7 +14,7 @@ enum VerticalLayout {
 
     static let trackWidth: CGFloat = 28
     static let trackHeight: CGFloat = 140
-    static let thumbDiameter: CGFloat = 22
+    static let thumbDiameter: CGFloat = 24
     static let thumbBottomInset: CGFloat = 4
     /// Room above the thumb's travel for the clip tick.
     static let thumbTopInset: CGFloat = 12

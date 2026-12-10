@@ -226,21 +226,28 @@ final class FaderView: NSView {
         shadow.shadowBlurRadius = 2.5
         shadow.shadowOffset = NSSize(width: 0, height: -1)
         shadow.set()
-        NSColor.white.withAlphaComponent((isDark ? 0.5 : 0.62) * dimmed).setFill()
+        NSColor.white.withAlphaComponent((isDark ? 0.6 : 0.68) * dimmed).setFill()
         NSBezierPath(ovalIn: thumb).fill()
         NSGraphicsContext.restoreGraphicsState()
 
         let edge = NSBezierPath(ovalIn: thumb.insetBy(dx: 0.25, dy: 0.25))
         edge.lineWidth = 0.5
-        (isDark ? NSColor.white.withAlphaComponent(0.5 * dimmed) : NSColor.black.withAlphaComponent(0.2 * dimmed)).setStroke()
+        (isDark ? NSColor.white.withAlphaComponent(0.6 * dimmed) : NSColor.black.withAlphaComponent(0.2 * dimmed)).setStroke()
         edge.stroke()
+        if isDark {
+            // A dark ring just outside the edge separates the light disc from the green bars around it.
+            let ring = NSBezierPath(ovalIn: thumb.insetBy(dx: -0.5, dy: -0.5))
+            ring.lineWidth = 1
+            NSColor.black.withAlphaComponent(0.35 * dimmed).setStroke()
+            ring.stroke()
+        }
 
         let text = isEnabledState ? "\(Int(value.rounded()))" : "—"
         // The thumb is light in both appearances (it sits over the green meter bars), so the value is dark text
         // there too; a muted or disabled thumb is dimmed, and its value goes with it.
-        let color: NSColor = !isEnabledState || muted ? .tertiaryLabelColor : NSColor.black.withAlphaComponent(0.85)
+        let color: NSColor = !isEnabledState || muted ? .tertiaryLabelColor : NSColor.black.withAlphaComponent(0.88)
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .semibold),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .bold),
             .foregroundColor: color,
         ]
         let label = NSAttributedString(string: text, attributes: attributes)
