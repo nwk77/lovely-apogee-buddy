@@ -6,6 +6,8 @@ enum VerticalLayout {
     static let columnWidth: CGFloat = 46
     static let iconRowHeight: CGFloat = 18
     static let labelHeight: CGFloat = 12
+    /// Slightly open letter spacing for the column names, like the print on a hardware panel.
+    static let labelTracking: CGFloat = 0.3
     static let gap: CGFloat = 6
     /// A single input bar is as wide as the two thin output bars plus their gap.
     static let meterWidth: CGFloat = 9
@@ -20,6 +22,8 @@ enum VerticalLayout {
     static let thumbTopInset: CGFloat = 12
     static let barsTopInset: CGFloat = 12
     static let barsBottomInset: CGFloat = 7
+    /// The hairline between the input and output columns.
+    static let groupDividerHeight: CGFloat = 96
 
     static var panelWidth: CGFloat { columnWidth * 4 + 2 * Layout.panelPadding }
 }
@@ -44,6 +48,15 @@ struct VerticalMeters: View {
                         levels: levels, index: index, label: inputCount == 1 ? "IN" : "IN \(index + 1)", kind: inputs.kind(at: index),
                         isActive: inputs.activeInput == index, gain: inputs.gain(at: index)
                     )
+                }
+                if inputCount > 0, !outputs.isEmpty {
+                    // Zero width, so the columns keep their spacing and the panel its width.
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.12))
+                        .frame(width: 1, height: VerticalLayout.groupDividerHeight)
+                        .padding(.top, (VerticalLayout.trackHeight - VerticalLayout.groupDividerHeight) / 2)
+                        .frame(width: 0)
+                        .accessibilityHidden(true)
                 }
                 ForEach(outputs) { channel in
                     OutputColumn(channel: channel, levels: levels)
@@ -82,8 +95,13 @@ private struct ChannelTrack<Bars: View>: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            // Fill only: a hairline stroke around the rounded ends renders stray lines across them.
-            RoundedRectangle(cornerRadius: VerticalLayout.trackWidth / 2).fill(Color.primary.opacity(0.09))
+            // Fill only: a hairline stroke around the rounded ends renders stray lines across them. Slightly darker
+            // at the top with a soft inner shadow, so the track reads as a groove.
+            RoundedRectangle(cornerRadius: VerticalLayout.trackWidth / 2).fill(
+                LinearGradient(colors: [Color.primary.opacity(0.12), Color.primary.opacity(0.07)],
+                               startPoint: .top, endPoint: .bottom)
+                    .shadow(.inner(color: .black.opacity(0.18), radius: 1.5, y: 1))
+            )
             bars
                 .padding(.top, VerticalLayout.barsTopInset)
                 .padding(.bottom, VerticalLayout.barsBottomInset)
@@ -134,7 +152,8 @@ private struct InputColumn: View {
             InputIcon(kind: kind, isActive: isActive)
                 .frame(width: Layout.iconWidth, height: VerticalLayout.iconRowHeight)
             Text(label)
-                .font(.caption)
+                .font(.caption.weight(.medium))
+                .tracking(VerticalLayout.labelTracking)
                 .foregroundStyle(isActive ? Color.activeChannel : Color.secondary)
                 .frame(height: VerticalLayout.labelHeight)
         }
@@ -215,7 +234,8 @@ private struct OutputColumn: View {
             .accessibilityLabel(channel.muted ? "Unmute \(channel.label)" : "Mute \(channel.label)")
 
             Text(channel.label)
-                .font(.caption)
+                .font(.caption.weight(.medium))
+                .tracking(VerticalLayout.labelTracking)
                 .foregroundStyle(channel.isActive ? Color.activeChannel : Color.secondary)
                 .frame(height: VerticalLayout.labelHeight)
         }

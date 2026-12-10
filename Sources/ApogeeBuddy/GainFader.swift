@@ -34,7 +34,9 @@ final class FaderView: NSView {
     private var dragStartY: CGFloat = 0
     private var dragStartValue: Double = 0
     private var dragFine = false
-    private var isDragging = false
+    private var isDragging = false { didSet { if isDragging != oldValue { needsDisplay = true } } }
+    private var isHovered = false { didSet { if isHovered != oldValue { needsDisplay = true } } }
+    private var hoverArea: NSTrackingArea?
     /// The pointer is hidden while dragging, otherwise it covers the thumb and its value.
     private(set) var cursorHidden = false
     private var scrollRemainder: CGFloat = 0
@@ -68,6 +70,19 @@ final class FaderView: NSView {
     override func resetCursorRects() {
         if isEnabledState { addCursorRect(bounds, cursor: Self.hoverCursor) }
     }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+
+    override func mouseExited(with event: NSEvent) { isHovered = false }
 
     /// A pair of small up/down arrows, smaller than the system's resize cursor, so it hides less of the value in
     /// the thumb.
@@ -177,6 +192,7 @@ final class FaderView: NSView {
         super.viewDidMoveToWindow()
         if window == nil {
             isDragging = false
+            isHovered = false
             showCursor()
         }
     }
@@ -214,19 +230,22 @@ final class FaderView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let diameter = VerticalLayout.thumbDiameter
+        let pressed = isDragging && isEnabledState
+        // Pressed, the thumb sinks a little: slightly smaller, with a tighter shadow.
+        let diameter = VerticalLayout.thumbDiameter * (pressed ? 0.96 : 1)
         let thumb = NSRect(x: bounds.midX - diameter / 2, y: centerY(for: value) - diameter / 2, width: diameter, height: diameter)
         let dimmed: CGFloat = isEnabledState && !muted ? 1 : 0.55
+        let highlight: CGFloat = isEnabledState && (isHovered || pressed) ? 0.1 : 0
 
         // Frosted glass: a translucent white disc, so the meter bars underneath stay visible, with a hairline edge
         // and a soft shadow that keeps it readable on a light panel.
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(isDark ? 0.4 : 0.22)
-        shadow.shadowBlurRadius = 2.5
-        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        shadow.shadowBlurRadius = pressed ? 1.5 : 2.5
+        shadow.shadowOffset = NSSize(width: 0, height: pressed ? -0.5 : -1)
         shadow.set()
-        NSColor.white.withAlphaComponent((isDark ? 0.6 : 0.68) * dimmed).setFill()
+        NSColor.white.withAlphaComponent(((isDark ? 0.6 : 0.68) + highlight) * dimmed).setFill()
         NSBezierPath(ovalIn: thumb).fill()
         NSGraphicsContext.restoreGraphicsState()
 

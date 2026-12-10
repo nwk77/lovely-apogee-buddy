@@ -81,6 +81,15 @@ extension Color {
         let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return isDark ? accent : (accent.blended(withFraction: 0.4, of: .black) ?? accent)
     })
+
+    /// The meters' normal-level green: the system green toned down a little, so a full panel of bars is calmer and
+    /// the yellow and red at the top stand out more.
+    static let meterGreen = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark
+            ? NSColor(srgbRed: 0.24, green: 0.76, blue: 0.40, alpha: 1)
+            : NSColor(srgbRed: 0.26, green: 0.72, blue: 0.40, alpha: 1)
+    })
 }
 
 /// An empty circle with a dot in the middle that fills in while the option is on. Neutral rather than green, so it
@@ -372,8 +381,8 @@ struct MeterBar: View {
                 if drawsBackground { RoundedRectangle(cornerRadius: 2).fill(Color.secondary.opacity(0.2)) }
                 LinearGradient(
                     stops: [
-                        .init(color: .green, location: 0),
-                        .init(color: .green, location: Self.fraction(-18)),
+                        .init(color: .meterGreen, location: 0),
+                        .init(color: .meterGreen, location: Self.fraction(-18)),
                         .init(color: .yellow, location: Self.fraction(-6)),
                         .init(color: .red, location: 1),
                     ],
