@@ -3,9 +3,8 @@
 A beautifully designed, lightweight macOS menu-bar controller for Apogee audio
 interfaces. Translucent faders float over crisp live meters: they set the input
 gain and the speaker and headphone volume independently, and every input and
-output has its own meter. The interface
-is inspired by Apogee Control 2 but uses public Core Audio APIs wherever
-possible.
+output has its own meter. The interface is inspired by Apogee Control 2 but uses
+public Core Audio APIs wherever possible.
 
 > **Tested with the Apogee Duet 3 and JAM Plus.** Other Apogee interfaces may work
 > but have not been verified; device detection matches Duet models by name and
@@ -31,9 +30,11 @@ possible.
 - **Input gain faders:** the Duet 3's IN 1 / IN 2 faders show and set the Mic or
   Instrument preamp gain (none on Line); the JAM Plus's IN fader sets its input gain.
 - **Live meters:** SP and HP pre-fader stereo meters plus input peak meters
-  with peak hold. The fader thumb is a translucent disc over its meter, showing the
-  value in whole dB; drag it, click the track to jump, scroll, or hold Shift for fine
-  steps. The small tick at the top of a track turns red while that input or output clips.
+  with peak hold. Each channel is a groove-like track with its meter inside; the
+  fader thumb is a translucent disc over the meter that shows the value in whole dB.
+  It brightens on hover and presses in slightly while dragged. Drag it, click the
+  track to jump, scroll, or hold Shift for fine steps. The small tick at the top of
+  a track turns red while that input or output clips.
 - **Menu-bar meter:** the device icon shows SP L/R activity (JAM Plus: the OUT
   level on its three LEDs), falls back to HP while SP is muted, and clears when
   both outputs are muted.
@@ -47,7 +48,8 @@ possible.
   ApogeeGlue.
 - **Autostart:** opt into launch at login through macOS `SMAppService`.
 - **Native menu-bar UI:** one vertical layout (Duet 3: IN 1, IN 2, SP, HP;
-  JAM Plus: IN, OUT) with light and dark appearance support.
+  JAM Plus: IN, OUT) with a faint divider between the inputs and the outputs,
+  muted colours that leave green to the meters, and light and dark appearance support.
 
 The Glue connection and meters remain active while the interface is connected so
 the menu-bar meter still works with the panel closed. Metering runs at 12 Hz
@@ -62,9 +64,9 @@ with the panel closed and 30 Hz while open (normally below 1% CPU).
 The panel at a glance: a muted SP output with its meters cleared, the HP icon and
 label highlighted because the hardware knob is adjusting it, and a red tick at the
 top of IN 2's track because that input is clipping. The thumbs of IN 1 / IN 2 show
-the preamp gain.
+the preamp gain, and a hairline separates the inputs from the outputs.
 面板一览：SP 已静音（电平表清空）、HP 图标和名称高亮（硬件旋钮正在调节它）、IN 2 轨道顶端的小刻度变红
-（该输入削波）。IN 1 / IN 2 的推子滑块显示当前前级增益。
+（该输入削波）。IN 1 / IN 2 的推子滑块显示当前前级增益，输入与输出之间有一条细分隔线。
 
 <p align="center">
   <img src="docs/images/panel-jam-plus.png" alt="Lovely Apogee Buddy panel for the JAM Plus in light and dark appearance" width="720">
