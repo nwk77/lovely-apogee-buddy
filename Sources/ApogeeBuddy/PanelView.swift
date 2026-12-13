@@ -74,14 +74,6 @@ struct MicrophonePermissionNotice: View {
 }
 
 extension Color {
-    /// Colour of the channel the hardware knob controls. The plain accent colour is too faint for small text and
-    /// icons on a light panel, so it is darkened there; on a dark panel the accent colour is used as is.
-    static let activeChannel = Color(nsColor: NSColor(name: nil) { appearance in
-        let accent = NSColor.controlAccentColor
-        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        return isDark ? accent : (accent.blended(withFraction: 0.4, of: .black) ?? accent)
-    })
-
     /// The meters' normal-level green: the system green toned down a little, so a full panel of bars is calmer and
     /// the yellow and red at the top stand out more.
     static let meterGreen = Color(nsColor: NSColor(name: nil) { appearance in
@@ -334,13 +326,14 @@ private struct DeviceIcon: View {
     }
 }
 
-/// Icon for an input's analog level setting, tinted like the SF Symbols used for the outputs.
+/// Icon for an input's analog level setting, tinted like the SF Symbols used for the outputs; on the active
+/// channel's disc it takes the disc's glyph colour.
 /// All three use template images from the app bundle, with an SF Symbol as fallback.
 struct InputIcon: View {
     let kind: GlueProtocol.InputKind?
     var isActive = false
 
-    private var tint: Color { isActive ? .activeChannel : .primary }
+    private var tint: Color { isActive ? ActiveChip.glyph : .primary }
 
     var body: some View {
         switch kind {

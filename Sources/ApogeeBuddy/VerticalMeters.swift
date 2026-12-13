@@ -4,7 +4,7 @@ import SwiftUI
 /// Each column, top to bottom: the track (meter bars and the fader thumb), icon, name.
 enum VerticalLayout {
     static let columnWidth: CGFloat = 46
-    static let iconRowHeight: CGFloat = 18
+    static let iconRowHeight: CGFloat = ActiveChip.diameter
     static let labelHeight: CGFloat = 12
     /// Slightly open letter spacing for the column names, like the print on a hardware panel.
     static let labelTracking: CGFloat = 0.3
@@ -150,23 +150,25 @@ private struct InputColumn: View {
             }
             // Fixed height so a taller glyph (the guitar) can't change the column's layout.
             InputIcon(kind: kind, isActive: isActive)
-                .frame(width: Layout.iconWidth, height: VerticalLayout.iconRowHeight)
+                .channelIconSlot(isActive: isActive)
             Text(label)
                 .font(.caption.weight(.medium))
                 .tracking(VerticalLayout.labelTracking)
-                .foregroundStyle(isActive ? Color.activeChannel : Color.secondary)
+                .foregroundStyle(Color.secondary)
                 .frame(height: VerticalLayout.labelHeight)
         }
         .frame(width: VerticalLayout.columnWidth)
     }
 }
 
-/// The output's own icon; muted, it turns red and gets a diagonal slash across it (like the menu bar icon), with a
-/// gap cut around the slash so it stays legible over the glyph.
+/// The output's own icon; muted, it gets a diagonal slash across it (like the menu bar icon) in the same colour as
+/// the glyph, with a gap cut around the slash so it stays legible over the glyph.
 private struct OutputIcon: View {
     let name: String
     let muted: Bool
-    let tint: Color
+    let isActive: Bool
+
+    private var tint: Color { isActive ? ActiveChip.glyph : .primary }
 
     private struct Slash: Shape {
         func path(in rect: CGRect) -> Path {
@@ -181,7 +183,7 @@ private struct OutputIcon: View {
         if muted {
             ZStack {
                 Image(systemName: name)
-                    .foregroundStyle(Color.red)
+                    .foregroundStyle(tint)
                     .mask {
                         ZStack {
                             Color.white
@@ -190,7 +192,7 @@ private struct OutputIcon: View {
                         }
                         .compositingGroup()
                     }
-                Slash().stroke(Color.red, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                Slash().stroke(tint, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
             }
         } else {
             Image(systemName: name).foregroundStyle(tint)
@@ -224,9 +226,8 @@ private struct OutputColumn: View {
             }
 
             Button(action: channel.onMute) {
-                OutputIcon(name: channel.icon, muted: channel.muted,
-                           tint: channel.isActive ? Color.activeChannel : Color.primary)
-                    .frame(width: Layout.iconWidth, height: VerticalLayout.iconRowHeight)
+                OutputIcon(name: channel.icon, muted: channel.muted, isActive: channel.isActive)
+                    .channelIconSlot(isActive: channel.isActive)
             }
             .buttonStyle(.borderless)
             .disabled(!channel.canMute)
@@ -236,7 +237,7 @@ private struct OutputColumn: View {
             Text(channel.label)
                 .font(.caption.weight(.medium))
                 .tracking(VerticalLayout.labelTracking)
-                .foregroundStyle(channel.isActive ? Color.activeChannel : Color.secondary)
+                .foregroundStyle(Color.secondary)
                 .frame(height: VerticalLayout.labelHeight)
         }
         .frame(width: VerticalLayout.columnWidth)

@@ -45,7 +45,10 @@ public Core Audio APIs wherever possible.
 - **Hotkeys:** optional 1 dB F10/F11/F12 control for SP (the interface must be the
   default output), with Command + F10/F11/F12 controlling HP.
 - **Hardware-knob indication:** inferred from gain changes reported by
-  ApogeeGlue.
+  ApogeeGlue. The channel's icon sits on a disc in the system accent colour; the
+  glyph is white or black, whichever is readable, so it stands out on any
+  wallpaper behind the translucent panel and with any accent colour. A muted
+  channel keeps its normal icon colour and gets a slash.
 - **Autostart:** opt into launch at login through macOS `SMAppService`.
 - **Native menu-bar UI:** one vertical layout (Duet 3: IN 1, IN 2, SP, HP;
   JAM Plus: IN, OUT) with a faint divider between the inputs and the outputs,
@@ -61,11 +64,11 @@ with the panel closed and 30 Hz while open (normally below 1% CPU).
   <img src="docs/images/states.png" alt="Muted SP, active HP and a clipping input" width="720">
 </p>
 
-The panel at a glance: a muted SP output with its meters cleared, the HP icon and
-label highlighted because the hardware knob is adjusting it, and a red tick at the
-top of IN 2's track because that input is clipping. The thumbs of IN 1 / IN 2 show
+The panel at a glance: a muted SP output (slashed icon, meters cleared), the HP icon
+on an accent-coloured disc because the hardware knob is adjusting it, and a red tick
+at the top of IN 2's track because that input is clipping. The thumbs of IN 1 / IN 2 show
 the preamp gain, and a hairline separates the inputs from the outputs.
-面板一览：SP 已静音（电平表清空）、HP 图标和名称高亮（硬件旋钮正在调节它）、IN 2 轨道顶端的小刻度变红
+面板一览：SP 已静音（图标加斜线、电平表清空）、HP 图标放在强调色圆底上（硬件旋钮正在调节它）、IN 2 轨道顶端的小刻度变红
 （该输入削波）。IN 1 / IN 2 的推子滑块显示当前前级增益，输入与输出之间有一条细分隔线。
 
 <p align="center">
@@ -150,7 +153,7 @@ scripts/build-app.sh --install
 scripts/make-dmg.sh
 ```
 
-The disk image is written to `build/Apogee-Buddy-1.2.2.dmg` and contains the app
+The disk image is written to `build/Apogee-Buddy-1.2.3.dmg` and contains the app
 plus an `Applications` alias for drag-and-drop installation.
 
 Ad-hoc signing is intended for local use. Gatekeeper can block it on another
@@ -185,9 +188,11 @@ private protocol implemented in
 [`GlueProtocol.swift`](Sources/ApogeeBuddy/GlueProtocol.swift).
 
 If ApogeeGlue is unavailable, SP continues to work but HP controls and Glue
-meters are disabled. A first panel connection after reboot may briefly register
-as Apogee Control 2 to wake the meter stream without requiring Control 2 to be
-opened.
+meters are disabled. A freshly started ApogeeGlue (after a reboot, or after the
+restart described below) streams no meters until Apogee Control 2 has registered,
+so when no meter data arrives on a new connection, Apogee Buddy briefly registers
+as Apogee Control 2 to wake the stream, without requiring Control 2 to be opened.
+This is done once per connection and again whenever Glue drops it.
 
 Unsupported Apogee features include phantom power, switching an input between
 Mic / Instrument / Line, DSP mixer settings, and other Control 2 configuration.
@@ -202,7 +207,8 @@ makes it read the hardware again. The HP case was reproduced without Apogee
 Buddy or Control 2 running, so it is a bug in Apogee's software.
 
 Apogee Buddy fixes this by restarting ApogeeGlue after every wake, so the panel
-shows the correct state again. ApogeeGlue runs as root, so this needs a one-time,
+shows the correct state again, and then wakes the meter stream of the new
+ApogeeGlue as above. ApogeeGlue runs as root, so this needs a one-time,
 optional setup that lets your account run exactly one command without a password:
 
 ```bash
