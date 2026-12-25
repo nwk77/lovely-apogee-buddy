@@ -14,11 +14,42 @@ enum MenuBarIcon {
     /// The JAM Plus is much slimmer than the Duet; this keeps room for the dB readout.
     private static let jamBodyWidth: CGFloat = 11
 
+    /// The volume dot on the circle's ring. Quantised, so the cache of drawn images stays small and the icon is only
+    /// redrawn when the dot visibly moves.
+    struct Ring: Hashable {
+        static let steps = 64
+        var step: Int
+        /// The channel is muted: the dot keeps its position but is drawn faint.
+        var muted: Bool
+
+        /// The dot travels the same 300° as a fader or knob: 0 volume at 7 o'clock, half at 12, full at 5.
+        nonisolated static let startClockAngle = 210.0
+        nonisolated static let sweep = 300.0
+
+        /// Clock angle of the dot in degrees clockwise from 12 o'clock.
+        nonisolated var clockAngle: Double {
+            Self.startClockAngle + Self.sweep * Double(step) / Double(Self.steps)
+        }
+
+        /// Volume as a fraction of the channel's dB range, like the position of its fader thumb.
+        nonisolated static func fraction(db: Double, range: ClosedRange<Double>) -> Double {
+            let span = range.upperBound - range.lowerBound
+            guard span > 0, db.isFinite else { return 0 }
+            return min(max((db - range.lowerBound) / span, 0), 1)
+        }
+
+        init(db: Double, range: ClosedRange<Double>, muted: Bool) {
+            step = Int((Self.fraction(db: db, range: range) * Double(Self.steps)).rounded())
+            self.muted = muted
+        }
+    }
+
     private struct Key: Hashable {
         var state: State
         var model: DeviceModel
         var leds: IconLEDs
         var readout: String?
+        var ring: Ring?
     }
 
     private static let deepRed = NSColor(srgbRed: 0.85, green: 0.05, blue: 0.05, alpha: 1)
@@ -26,12 +57,16 @@ enum MenuBarIcon {
 
     @MainActor private static var cache: [Key: NSImage] = [:]
 
-    /// `readout` replaces the speaker ring with a short text (the level in dB) while it is set.
-    @MainActor static func image(for state: State, model: DeviceModel = .duet, leds: IconLEDs = IconLEDs(), readout: String? = nil) -> NSImage {
-        let key = Key(state: state, model: model, leds: leds, readout: readout)
+    /// `readout` replaces the circle with a short text (the level in dB) while it is set; otherwise `ring` puts a
+    /// volume dot on the circle's ring.
+    @MainActor static func image(
+        for state: State, model: DeviceModel = .duet, leds: IconLEDs = IconLEDs(), readout: String? = nil, ring: Ring? = nil
+    ) -> NSImage {
+        let key = Key(state: state, model: model, leds: leds, readout: readout, ring: ring)
         if let cached = cache[key] { return cached }
+        if cache.count > 4000 { cache.removeAll() }
         let image = NSImage(size: size, flipped: false) { rect in
-            draw(state, model: model, leds: leds, readout: readout, in: rect)
+            draw(state, model: model, leds: leds, readout: readout, ring: ring, in: rect)
             return true
         }
         image.isTemplate = false
@@ -39,7 +74,7 @@ enum MenuBarIcon {
         return image
     }
 
-    private static func draw(_ state: State, model: DeviceModel, leds: IconLEDs, readout: String?, in rect: NSRect) {
+    private static func draw(_ state: State, model: DeviceModel, leds: IconLEDs, readout: String?, ring: Ring?, in rect: NSRect) {
         let alpha: CGFloat = state == .disconnected ? 0.4 : 1
         let ink = NSColor.labelColor
         let body: NSRect
@@ -52,11 +87,11 @@ enum MenuBarIcon {
             NSBezierPath(roundedRect: body, xRadius: 2.4 * u, yRadius: 2.4 * u).fill()
 
             // Smaller and lower than in the header, to leave the LEDs above as much room as possible.
-            let center = NSPoint(x: body.midX, y: body.minY + 4.5)
+            let center = NSPoint(x: body.midX, y: body.minY + 5)
             if let readout {
                 drawReadout(readout, at: center, width: body.width, alpha: alpha)
             } else {
-                drawRing(at: center, ink: ink, alpha: alpha)
+                drawRing(at: center, ink: ink, alpha: alpha, fill: ring)
             }
             drawLEDs(leds, in: body, alpha: alpha)
         case .jamPlus:
@@ -67,7 +102,7 @@ enum MenuBarIcon {
             if let readout {
                 drawReadout(readout, at: center, width: body.width, alpha: alpha)
             } else {
-                drawRing(at: center, ink: ink, alpha: alpha)
+                drawRing(at: center, ink: ink, alpha: alpha, fill: ring)
             }
             drawJamLEDs(leds, in: body, alpha: alpha)
         }
@@ -88,16 +123,34 @@ enum MenuBarIcon {
         slash.stroke()
     }
 
-    /// The speaker ring is a see-through annulus with a solid cap, as in the artwork.
-    private static func drawRing(at center: NSPoint, ink: NSColor, alpha: CGFloat) {
-        let ringRadius: CGFloat = 3.7, capRadius: CGFloat = 1.9
+    /// The circle: a see-through ring with a solid cap, as in the artwork. With a `Ring`, a dot on the ring marks the
+    /// volume: 7 o'clock is zero, 12 o'clock half and 5 o'clock full, like the faders' scale. The dot is as big as the
+    /// ring allows, since a small one is unreadable at menu bar size.
+    private static func drawRing(at center: NSPoint, ink: NSColor, alpha: CGFloat, fill: Ring?) {
+        let outerRadius: CGFloat = 4.5, capRadius: CGFloat = 1.4
+        func disc(_ radius: CGFloat) -> NSBezierPath {
+            NSBezierPath(ovalIn: NSRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
+        }
         NSGraphicsContext.current?.compositingOperation = .copy
         ink.withAlphaComponent(0.26 * alpha).setFill()
-        NSBezierPath(ovalIn: NSRect(x: center.x - ringRadius, y: center.y - ringRadius, width: 2 * ringRadius, height: 2 * ringRadius)).fill()
+        disc(outerRadius).fill()
         NSGraphicsContext.current?.compositingOperation = .sourceOver
         ink.withAlphaComponent(alpha).setFill()
-        NSBezierPath(ovalIn: NSRect(x: center.x - capRadius, y: center.y - capRadius, width: 2 * capRadius, height: 2 * capRadius)).fill()
+        disc(capRadius).fill()
+
+        guard let fill else { return }
+        let radians = fill.clockAngle * .pi / 180
+        let orbit = (outerRadius + capRadius) / 2
+        let dot = NSRect(x: center.x + orbit * CGFloat(sin(radians)) - dotRadius, y: center.y + orbit * CGFloat(cos(radians)) - dotRadius,
+                         width: 2 * dotRadius, height: 2 * dotRadius)
+        ink.withAlphaComponent((fill.muted ? mutedDotAlpha : 1) * alpha).setFill()
+        NSBezierPath(ovalIn: dot).fill()
     }
+
+    /// The ring is 3.1 pt wide. Any bigger and the dot, which has the body's colour, touches the cap at 12 o'clock and
+    /// the two read as one blob at menu bar size; this leaves 0.35 pt to the cap and to the body.
+    private static let dotRadius: CGFloat = 1.2
+    private static let mutedDotAlpha: CGFloat = 0.45
 
     /// The text uses the colour opposite to the body, like the level LEDs. It shrinks to fit narrow bodies.
     private static func drawReadout(_ text: String, at center: NSPoint, width: CGFloat, alpha: CGFloat) {

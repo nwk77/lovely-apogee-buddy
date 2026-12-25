@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP_NAME="Apogee Buddy"
 BUNDLE_ID="${BUNDLE_ID:-local.apogee-buddy}"
-VERSION="${VERSION:-1.2.3}"
+VERSION="${VERSION:-1.2.4}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"   # "-" = ad-hoc; set to a "Developer ID Application: …" identity to distribute
 APP="build/${APP_NAME}.app"
 

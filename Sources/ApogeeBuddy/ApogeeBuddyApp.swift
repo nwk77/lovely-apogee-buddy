@@ -38,7 +38,7 @@ private struct MenuBarLabel: View {
     let recovery: GlueRecovery
 
     var body: some View {
-        Image(nsImage: MenuBarIcon.image(for: iconState, model: device.displayModel, leds: leds, readout: readout.text))
+        Image(nsImage: MenuBarIcon.image(for: iconState, model: device.displayModel, leds: leds, readout: readout.text, ring: ring))
             .accessibilityLabel(device.isConnected ? "\(device.name)" : "Apogee interface not connected")
             .onAppear {
                 keys.attach(glue: glue, device: device)
@@ -62,6 +62,18 @@ private struct MenuBarLabel: View {
         if !device.isMuted { return icon.sp }
         if let hp = glue.headphone, !hp.muted { return icon.hp }
         return IconLEDs()
+    }
+
+    /// The ring's dot shows SP's volume, or HP's after HP was the last one changed. JAM Plus has a single output.
+    private var ring: MenuBarIcon.Ring? {
+        guard device.isConnected else { return nil }
+        if readout.lastChannel == .headphone, device.model?.usesGlue == true, let hp = glue.headphone {
+            return MenuBarIcon.Ring(db: hp.gainDB, range: GlueClient.gainRange, muted: hp.muted)
+        }
+        return MenuBarIcon.Ring(
+            db: Double(device.volumeDB),
+            range: Double(device.volumeRangeDB.lowerBound)...Double(device.volumeRangeDB.upperBound),
+            muted: device.isMuted)
     }
 
     /// Shown as muted only when both SP and HP are silent. If HP can't be read (no Glue), SP decides alone.
