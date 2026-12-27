@@ -33,8 +33,8 @@ public Core Audio APIs wherever possible.
   with peak hold. Each channel is a groove-like track with its meter inside; the
   fader thumb is a translucent disc over the meter that shows the value in whole dB.
   It brightens on hover and presses in slightly while dragged. Drag it, click the
-  track to jump, scroll, or hold Shift for fine steps. The small tick at the top of
-  a track turns red while that input or output clips.
+  track to jump, scroll, or hold Shift for fine steps. A channel's name above its
+  track glows red while that input or output clips.
 - **Menu-bar meter:** the device icon shows SP L/R activity (JAM Plus: the OUT
   level on its three LEDs), falls back to HP while SP is muted, and clears when
   both outputs are muted.
@@ -70,10 +70,10 @@ with the panel closed and 30 Hz while open (normally below 1% CPU).
 </p>
 
 The panel at a glance: a muted SP output (slashed icon, meters cleared), the HP icon
-on an accent-coloured disc because the hardware knob is adjusting it, and a red tick
-at the top of IN 2's track because that input is clipping. The thumbs of IN 1 / IN 2 show
+on an accent-coloured disc because the hardware knob is adjusting it, and IN 2's name
+glowing red because that input is clipping. The thumbs of IN 1 / IN 2 show
 the preamp gain, and a hairline separates the inputs from the outputs.
-面板一览：SP 已静音（图标加斜线、电平表清空）、HP 图标放在强调色圆底上（硬件旋钮正在调节它）、IN 2 轨道顶端的小刻度变红
+面板一览：SP 已静音（图标加斜线、电平表清空）、HP 图标放在强调色圆底上（硬件旋钮正在调节它）、IN 2 的通道名发出红色光晕
 （该输入削波）。IN 1 / IN 2 的推子滑块显示当前前级增益，输入与输出之间有一条细分隔线。
 
 <p align="center">
@@ -161,7 +161,7 @@ scripts/build-app.sh --install
 scripts/make-dmg.sh
 ```
 
-The disk image is written to `build/Apogee-Buddy-1.2.5.dmg` and contains the app
+The disk image is written to `build/Apogee-Buddy-1.2.6.dmg` and contains the app
 plus an `Applications` alias for drag-and-drop installation.
 
 Ad-hoc signing is intended for local use. Gatekeeper can block it on another

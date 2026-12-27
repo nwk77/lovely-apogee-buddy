@@ -1,11 +1,12 @@
 import SwiftUI
 
 /// Geometry of the vertical layout: equally spaced columns (IN 1, IN 2, SP, HP on a Duet), sized for four.
-/// Each column, top to bottom: the track (meter bars and the fader thumb), icon, name.
+/// Each column, top to bottom: name (it lights up red while the channel clips), track (meter bars and the fader
+/// thumb), icon.
 enum VerticalLayout {
     static let columnWidth: CGFloat = 46
     static let iconRowHeight: CGFloat = ActiveChip.diameter
-    static let labelHeight: CGFloat = 12
+    static let labelHeight: CGFloat = 14
     /// Slightly open letter spacing for the column names, like the print on a hardware panel.
     static let labelTracking: CGFloat = 0.3
     static let gap: CGFloat = 6
@@ -18,9 +19,8 @@ enum VerticalLayout {
     static let trackHeight: CGFloat = 140
     static let thumbDiameter: CGFloat = 24
     static let thumbBottomInset: CGFloat = 4
-    /// Room above the thumb's travel for the clip tick.
-    static let thumbTopInset: CGFloat = 12
-    static let barsTopInset: CGFloat = 12
+    static let thumbTopInset: CGFloat = 4
+    static let barsTopInset: CGFloat = 7
     static let barsBottomInset: CGFloat = 7
     /// The hairline between the input and output columns.
     static let groupDividerHeight: CGFloat = 96
@@ -54,7 +54,8 @@ struct VerticalMeters: View {
                     Rectangle()
                         .fill(Color.primary.opacity(0.12))
                         .frame(width: 1, height: VerticalLayout.groupDividerHeight)
-                        .padding(.top, (VerticalLayout.trackHeight - VerticalLayout.groupDividerHeight) / 2)
+                        .padding(.top, VerticalLayout.labelHeight + VerticalLayout.gap
+                            + (VerticalLayout.trackHeight - VerticalLayout.groupDividerHeight) / 2)
                         .frame(width: 0)
                         .accessibilityHidden(true)
                 }
@@ -86,10 +87,8 @@ struct FaderSpec {
     let onChange: (Double) -> Void
 }
 
-/// A translucent capsule holding the meter bars, a small clip tick at its top end and, over the bars, the fader
-/// thumb. The tick lights red while the channel clips.
+/// A translucent capsule holding the meter bars and, over them, the fader thumb.
 private struct ChannelTrack<Bars: View>: View {
-    let clipped: Bool
     let fader: FaderSpec?
     @ViewBuilder let bars: Bars
 
@@ -105,10 +104,6 @@ private struct ChannelTrack<Bars: View>: View {
             bars
                 .padding(.top, VerticalLayout.barsTopInset)
                 .padding(.bottom, VerticalLayout.barsBottomInset)
-            Capsule()
-                .fill(clipped ? Color.red : Color.primary.opacity(0.2))
-                .frame(width: VerticalLayout.meterWidth, height: 3)
-                .padding(.top, 4)
             if let fader {
                 GainFader(
                     value: fader.value, range: fader.range, isEnabled: fader.isEnabled, muted: fader.muted,
@@ -117,9 +112,36 @@ private struct ChannelTrack<Bars: View>: View {
             }
         }
         .frame(width: VerticalLayout.trackWidth, height: VerticalLayout.trackHeight)
-        .help(clipped ? "Clipping" : "")
-        .accessibilityValue(clipped ? "Clipping" : "")
     }
+}
+
+/// The channel name above its track. It is the clip indicator: while the channel clips, the name turns red and
+/// gets a soft glow around its strokes.
+private struct ChannelLabel: View {
+    let text: String
+    let clipped: Bool
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.medium))
+            .tracking(VerticalLayout.labelTracking)
+            .foregroundStyle(clipped ? Color.clipRed : Color.secondary)
+            .shadow(color: clipped ? Color.clipGlow.opacity(0.9) : .clear, radius: 1.5)
+            .shadow(color: clipped ? Color.clipGlow.opacity(0.55) : .clear, radius: 4)
+            .frame(height: VerticalLayout.labelHeight)
+            .help(clipped ? "Clipping" : "")
+            .accessibilityValue(clipped ? "Clipping" : "")
+    }
+}
+
+extension Color {
+    /// Clip indication on the channel name: a deeper red on a light panel, a lighter one on a dark panel.
+    static let clipRed = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 1, green: 0.40, blue: 0.36, alpha: 1)
+            : NSColor(srgbRed: 0.80, green: 0.09, blue: 0.09, alpha: 1)
+    })
+    static let clipGlow = Color(nsColor: NSColor(srgbRed: 1, green: 0.22, blue: 0.20, alpha: 1))
 }
 
 private struct InputColumn: View {
@@ -137,9 +159,9 @@ private struct InputColumn: View {
 
     var body: some View {
         VStack(spacing: VerticalLayout.gap) {
+            ChannelLabel(text: label, clipped: reading.clipped)
             // No thumb where the input has no gain control (line level, or unknown).
             ChannelTrack(
-                clipped: reading.clipped,
                 fader: gain.map {
                     FaderSpec(value: $0.gainDB, range: $0.range, isEnabled: $0.canSet, muted: false,
                               label: "\(label) gain", onChange: $0.onChange)
@@ -151,11 +173,6 @@ private struct InputColumn: View {
             // Fixed height so a taller glyph (the guitar) can't change the column's layout.
             InputIcon(kind: kind, isActive: isActive)
                 .channelIconSlot(isActive: isActive)
-            Text(label)
-                .font(.caption.weight(.medium))
-                .tracking(VerticalLayout.labelTracking)
-                .foregroundStyle(Color.secondary)
-                .frame(height: VerticalLayout.labelHeight)
         }
         .frame(width: VerticalLayout.columnWidth)
     }
@@ -213,8 +230,8 @@ private struct OutputColumn: View {
 
     var body: some View {
         VStack(spacing: VerticalLayout.gap) {
+            ChannelLabel(text: channel.label, clipped: isClipping)
             ChannelTrack(
-                clipped: isClipping,
                 fader: FaderSpec(
                     value: channel.gainDB, range: channel.range, isEnabled: channel.canSetGain, muted: channel.muted,
                     label: "\(channel.label) level", onChange: channel.onGain
@@ -233,12 +250,6 @@ private struct OutputColumn: View {
             .disabled(!channel.canMute)
             .help(channel.muted ? "Unmute \(channel.label)" : "Mute \(channel.label)")
             .accessibilityLabel(channel.muted ? "Unmute \(channel.label)" : "Mute \(channel.label)")
-
-            Text(channel.label)
-                .font(.caption.weight(.medium))
-                .tracking(VerticalLayout.labelTracking)
-                .foregroundStyle(Color.secondary)
-                .frame(height: VerticalLayout.labelHeight)
         }
         .frame(width: VerticalLayout.columnWidth)
         .help(channel.hint ?? "")
