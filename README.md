@@ -45,8 +45,8 @@ public Core Audio APIs wherever possible.
   5 o'clock full. It shows SP by default (JAM Plus: OUT). After SP or HP is changed
   (volume keys, the hardware knob or another app) it shows the channel changed last,
   and stays on it until the other one changes. A muted channel's dot is drawn fainter.
-- **Volume readout:** when SP or HP changes with the panel closed, the circle briefly
-  shows the new value in dB instead.
+- **Volume readout:** when SP or HP changes with the panel closed, the new value in dB
+  briefly takes the place of the level LEDs, so the knob and its dot stay visible.
 - **Hotkeys:** optional 1 dB F10/F11/F12 control for SP (the interface must be the
   default output), with Command + F10/F11/F12 controlling HP.
 - **Hardware-knob indication:** inferred from gain changes reported by
@@ -89,11 +89,11 @@ JAM Plus 面板只有一路输入（IN，带增益推子）和一路输出（OUT
 
 The menu-bar icon is a tiny level meter, shown here for the Duet 3 (top two rows)
 and the JAM Plus (bottom two rows) in light and dark menu bars. From left to right:
-idle, rising level, loud signal, Over (red LED), a dB readout when the volume changes,
+idle, rising level, loud signal, Over (red LED), a dB readout in place of the LEDs when the volume changes,
 the dot showing the channel changed last (here 35%), muted, and disconnected. The dot
 on the circle's ring normally shows the SP volume (here 70%). 菜单栏图标本身就是迷你电平表，
 上面两行是 Duet 3，下面两行是 JAM Plus；从左到右依次为：无信号、电平上升、较大信号、
-过载（红灯）、调音量时显示分贝数、圆点显示最后调节的通道的音量（此处 35%）、静音、未连接。
+过载（红灯）、调音量时分贝数临时取代电平灯、圆点显示最后调节的通道的音量（此处 35%）、静音、未连接。
 圆环上的圆点平时表示 SP 的音量（此处 70%），7 点钟为 0，12 点为一半，5 点钟为满。
 
 *Screenshots are rendered from the app's real interface with sample levels.*
@@ -161,7 +161,7 @@ scripts/build-app.sh --install
 scripts/make-dmg.sh
 ```
 
-The disk image is written to `build/Apogee-Buddy-1.2.4.dmg` and contains the app
+The disk image is written to `build/Apogee-Buddy-1.2.5.dmg` and contains the app
 plus an `Applications` alias for drag-and-drop installation.
 
 Ad-hoc signing is intended for local use. Gatekeeper can block it on another

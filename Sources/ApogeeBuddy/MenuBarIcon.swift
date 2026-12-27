@@ -57,7 +57,7 @@ enum MenuBarIcon {
 
     @MainActor private static var cache: [Key: NSImage] = [:]
 
-    /// `readout` replaces the circle with a short text (the level in dB) while it is set; otherwise `ring` puts a
+    /// `readout` replaces the level LEDs with a short text (the level in dB) while it is set; `ring` puts a
     /// volume dot on the circle's ring.
     @MainActor static func image(
         for state: State, model: DeviceModel = .duet, leds: IconLEDs = IconLEDs(), readout: String? = nil, ring: Ring? = nil
@@ -87,24 +87,22 @@ enum MenuBarIcon {
             NSBezierPath(roundedRect: body, xRadius: 2.4 * u, yRadius: 2.4 * u).fill()
 
             // Smaller and lower than in the header, to leave the LEDs above as much room as possible.
-            let center = NSPoint(x: body.midX, y: body.minY + 5)
+            drawRing(at: NSPoint(x: body.midX, y: body.minY + 5), ink: ink, alpha: alpha, fill: ring)
             if let readout {
-                drawReadout(readout, at: center, width: body.width, alpha: alpha)
+                drawReadout(readout, at: NSPoint(x: body.midX, y: body.minY + ledsCenterOffset), width: body.width, alpha: alpha)
             } else {
-                drawRing(at: center, ink: ink, alpha: alpha, fill: ring)
+                drawLEDs(leds, in: body, alpha: alpha)
             }
-            drawLEDs(leds, in: body, alpha: alpha)
         case .jamPlus:
             body = NSRect(x: rect.midX - jamBodyWidth / 2, y: rect.midY - bodyHeight / 2, width: jamBodyWidth, height: bodyHeight)
             NSBezierPath(roundedRect: body, xRadius: 2, yRadius: 2).fill()
 
-            let center = NSPoint(x: body.midX, y: body.minY + 6.5)
+            drawRing(at: NSPoint(x: body.midX, y: body.minY + 6.5), ink: ink, alpha: alpha, fill: ring)
             if let readout {
-                drawReadout(readout, at: center, width: body.width, alpha: alpha)
+                drawReadout(readout, at: NSPoint(x: body.midX, y: body.maxY - jamLEDsInset - 0.7), width: body.width, alpha: alpha)
             } else {
-                drawRing(at: center, ink: ink, alpha: alpha, fill: ring)
+                drawJamLEDs(leds, in: body, alpha: alpha)
             }
-            drawJamLEDs(leds, in: body, alpha: alpha)
         }
 
         guard state == .muted else { return }
@@ -152,6 +150,11 @@ enum MenuBarIcon {
     private static let dotRadius: CGFloat = 1.2
     private static let mutedDotAlpha: CGFloat = 0.45
 
+    /// Where the level LEDs are: the centre of the Duet's 2x3 block above its ring, and the JAM Plus's row near its top.
+    /// The dB readout takes their place while the volume changes, so the ring (with its volume tick) stays visible.
+    private static let ledsCenterOffset: CGFloat = 14.3
+    private static let jamLEDsInset: CGFloat = 3.5
+
     /// The text uses the colour opposite to the body, like the level LEDs. It shrinks to fit narrow bodies.
     private static func drawReadout(_ text: String, at center: NSPoint, width: CGFloat, alpha: CGFloat) {
         let bodyIsLight = (NSColor.labelColor.usingColorSpace(.deviceRGB)?.brightnessComponent ?? 0) > 0.5
@@ -163,7 +166,9 @@ enum MenuBarIcon {
         ]
         let label = NSAttributedString(string: text, attributes: attributes)
         let size = label.size()
-        label.draw(at: NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
+        // Centred on the digits, not on the line box, whose descender would push the number up.
+        let font = attributes[.font] as! NSFont
+        label.draw(at: NSPoint(x: center.x - size.width / 2, y: center.y - font.capHeight / 2 + font.descender))
     }
 
     /// The JAM Plus's three LEDs as the OUT level meter: two level LEDs (the louder channel) and a red "over" LED.
@@ -176,7 +181,7 @@ enum MenuBarIcon {
         for index in 0..<3 {
             let isOver = index == IconLEDs.levelCount
             let isLit = isOver ? over : index < level
-            let center = NSPoint(x: body.midX + (CGFloat(index) - 1) * pitch, y: body.maxY - 3.5)
+            let center = NSPoint(x: body.midX + (CGFloat(index) - 1) * pitch, y: body.maxY - jamLEDsInset)
             (isLit ? (isOver ? litRed : litLevel) : unlit).withAlphaComponent(alpha).setFill()
             NSBezierPath(ovalIn: NSRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)).fill()
         }
