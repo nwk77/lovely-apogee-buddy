@@ -39,6 +39,11 @@ final class GlueClient: ObservableObject {
     /// (the selection could change while we aren't listening).
     @Published private(set) var knobTarget: KnobTarget?
 
+    /// The loudest HP level allowed. A louder level, from whatever raised it, is pulled back to this value.
+    var headphoneLimitDB: Double? {
+        didSet { if headphoneLimitDB != oldValue { enforceHeadphoneLimit() } }
+    }
+
     /// Called on the main actor with input and output peak levels (dBFS) as Glue streams them.
     var onMeterLevels: ((GlueProtocol.MeterFrame) -> Void)?
 
@@ -107,7 +112,7 @@ final class GlueClient: ObservableObject {
 
     func setHeadphoneGain(_ db: Double) {
         guard let path = gainPath, var state = headphone, status == .ready else { return }
-        let clamped = min(max(db, Self.gainRange.lowerBound), Self.gainRange.upperBound)
+        let clamped = OutputLimits.clamp(min(max(db, Self.gainRange.lowerBound), Self.gainRange.upperBound), limit: headphoneLimitDB)
         guard clamped.isFinite else { return }
         state.gainDB = clamped
         headphone = state
@@ -117,6 +122,14 @@ final class GlueClient: ObservableObject {
             headphone?.muted = false
             send(GlueProtocol.setPropertyFrame(path: mutePath, bool: false))
         }
+    }
+
+    private func enforceHeadphoneLimit() {
+        guard status == .ready, let path = gainPath, var state = headphone, let limit = headphoneLimitDB,
+              OutputLimits.exceeds(state.gainDB, limit: limit) else { return }
+        state.gainDB = limit
+        headphone = state
+        send(GlueProtocol.setPropertyFrame(path: path, double: limit))
     }
 
     /// Call when this app changes a channel's gain, so the echo isn't mistaken for the hardware knob.
@@ -298,6 +311,7 @@ final class GlueClient: ObservableObject {
                 return
             }
             headphone = state
+            enforceHeadphoneLimit()
         case .meters:
             if let uid = deviceUID, let levels = GlueProtocol.meterLevels(message.body, deviceUID: uid) {
                 meterSeen = true
@@ -376,6 +390,8 @@ final class GlueClient: ObservableObject {
         publishInputGains()
         restartExpectedUntil = .distantPast
         status = .ready
+        // After a wake ApogeeGlue starts again at 0 dB: pull HP back to its limit at once.
+        enforceHeadphoneLimit()
         scheduleMeterCheck(apps: root.child("Apps"))
     }
 

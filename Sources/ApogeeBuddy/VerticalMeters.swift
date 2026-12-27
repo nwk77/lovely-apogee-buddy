@@ -25,7 +25,20 @@ enum VerticalLayout {
     /// The hairline between the input and output columns.
     static let groupDividerHeight: CGFloat = 96
 
+    /// The limit marker sits in the margin beside the track, so a fader's view is as wide as its column.
+    static let faderWidth: CGFloat = columnWidth
+
     static var panelWidth: CGFloat { columnWidth * 4 + 2 * Layout.panelPadding }
+
+    /// Distance from the bottom of a track to the centre of the thumb (and of the limit marker) for a value.
+    static func thumbCenter(for value: Double, in range: ClosedRange<Double>) -> CGFloat {
+        let radius = thumbDiameter / 2
+        let low = thumbBottomInset + radius
+        let high = trackHeight - thumbTopInset - radius
+        let span = range.upperBound - range.lowerBound
+        let fraction = span > 0 ? min(max((value - range.lowerBound) / span, 0), 1) : 0
+        return low + CGFloat(fraction) * (high - low)
+    }
 }
 
 /// Why input levels are unavailable, shown under the columns.
@@ -85,12 +98,23 @@ struct FaderSpec {
     let muted: Bool
     let label: String
     let onChange: (Double) -> Void
+    /// Output volume limit (nil = none) and how to change it; `onLimitChange` is nil where there is no limit to set.
+    var limit: Double?
+    var onLimitChange: ((Double?) -> Void)?
 }
 
-/// A translucent capsule holding the meter bars and, over them, the fader thumb.
+/// A translucent capsule holding the meter bars and, over them, the fader thumb. The fader's view is a column wide,
+/// so the output limit marker can sit beside the capsule; where a limit is set, the part of the capsule above it is
+/// shaded as out of reach.
 private struct ChannelTrack<Bars: View>: View {
     let fader: FaderSpec?
     @ViewBuilder let bars: Bars
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var unavailableHeight: CGFloat {
+        guard let fader, let limit = fader.limit else { return 0 }
+        return VerticalLayout.trackHeight - VerticalLayout.thumbCenter(for: limit, in: fader.range)
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -101,17 +125,26 @@ private struct ChannelTrack<Bars: View>: View {
                                startPoint: .top, endPoint: .bottom)
                     .shadow(.inner(color: .black.opacity(0.18), radius: 1.5, y: 1))
             )
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Color.black.opacity(colorScheme == .dark ? 0.22 : 0.10))
+                    .frame(height: unavailableHeight)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: VerticalLayout.trackWidth / 2))
+            .frame(width: VerticalLayout.trackWidth)
             bars
                 .padding(.top, VerticalLayout.barsTopInset)
                 .padding(.bottom, VerticalLayout.barsBottomInset)
             if let fader {
                 GainFader(
                     value: fader.value, range: fader.range, isEnabled: fader.isEnabled, muted: fader.muted,
+                    limit: fader.limit, onLimitChange: fader.isEnabled ? fader.onLimitChange : nil,
                     accessibilityLabel: fader.label, onChange: fader.onChange
                 )
+                .frame(width: VerticalLayout.faderWidth, height: VerticalLayout.trackHeight)
             }
         }
-        .frame(width: VerticalLayout.trackWidth, height: VerticalLayout.trackHeight)
+        .frame(width: VerticalLayout.faderWidth, height: VerticalLayout.trackHeight)
     }
 }
 
@@ -234,7 +267,8 @@ private struct OutputColumn: View {
             ChannelTrack(
                 fader: FaderSpec(
                     value: channel.gainDB, range: channel.range, isEnabled: channel.canSetGain, muted: channel.muted,
-                    label: "\(channel.label) level", onChange: channel.onGain
+                    label: "\(channel.label) level", onChange: channel.onGain,
+                    limit: channel.limit, onLimitChange: channel.onLimit
                 )
             ) {
                 if channel.showsMeter {

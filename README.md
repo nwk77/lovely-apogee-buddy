@@ -35,6 +35,14 @@ public Core Audio APIs wherever possible.
   It brightens on hover and presses in slightly while dragged. Drag it, click the
   track to jump, scroll, or hold Shift for fine steps. A channel's name above its
   track glows red while that input or output clips.
+- **Volume limit:** a small triangle beside each output's track (SP/HP, or OUT on the
+  JAM Plus) marks the highest level that output may reach. Drag it down to set the
+  limit (an orange bubble shows the value while dragging; the part of the track above it
+  is shaded); drag it back to the top or double-click it to remove the limit. The fader,
+  the hotkeys, the hardware knob, other apps and the reset after wake-from-sleep are all
+  held to it. Software can't stop the knob from turning, so a level above the limit is
+  pulled back as soon as it is reported: it protects against slips, it is not a hardware
+  guarantee. The limits are remembered per interface.
 - **Menu-bar meter:** the device icon shows SP L/R activity (JAM Plus: the OUT
   level on its three LEDs), falls back to HP while SP is muted, and clears when
   both outputs are muted.
@@ -161,7 +169,7 @@ scripts/build-app.sh --install
 scripts/make-dmg.sh
 ```
 
-The disk image is written to `build/Apogee-Buddy-1.2.6.dmg` and contains the app
+The disk image is written to `build/Apogee-Buddy-1.2.7.dmg` and contains the app
 plus an `Applications` alias for drag-and-drop installation.
 
 Ad-hoc signing is intended for local use. Gatekeeper can block it on another

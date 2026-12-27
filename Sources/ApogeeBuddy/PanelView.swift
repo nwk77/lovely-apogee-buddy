@@ -21,6 +21,9 @@ struct OutputChannel: Identifiable {
     let hint: String?
     let onMute: () -> Void
     let onGain: (Double) -> Void
+    /// Volume limit (nil = none) and how to set it; the closure is nil where no limit can be set.
+    var limit: Double?
+    var onLimit: ((Double?) -> Void)?
 }
 
 /// A Core Audio input gain knob for one input column.
@@ -121,6 +124,7 @@ struct PanelView: View {
     @EnvironmentObject private var keys: VolumeKeys
     @EnvironmentObject private var readout: VolumeReadout
     @EnvironmentObject private var recovery: GlueRecovery
+    @EnvironmentObject private var limits: OutputLimits
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -206,7 +210,9 @@ struct PanelView: View {
             meterIndex: 0, showsMeter: model.usesGlue || OutputPeakTap.isSupported, isActive: glue.knobTarget == .main,
             muted: device.isMuted, canMute: device.canMute, canSetGain: device.canSetVolume, hint: nil,
             onMute: device.toggleMute,
-            onGain: { [device, glue] in device.setVolumeDB(Float($0)); glue.noteLocalChange(.main) }
+            onGain: { [device, glue] in device.setVolumeDB(Float($0)); glue.noteLocalChange(.main) },
+            limit: limits.limit(model, .main),
+            onLimit: { [limits] in limits.set($0, model: model, channel: .main) }
         )]
         guard model.usesGlue else { return channels }
         if let hp = glue.headphone, glue.status == .ready {
@@ -215,7 +221,9 @@ struct PanelView: View {
                 gainDB: hp.gainDB, range: GlueClient.gainRange,
                 meterIndex: 1, isActive: glue.knobTarget == .headphone,
                 muted: hp.muted, canMute: true, canSetGain: true, hint: nil,
-                onMute: glue.toggleHeadphoneMute, onGain: glue.setHeadphoneGain
+                onMute: glue.toggleHeadphoneMute, onGain: glue.setHeadphoneGain,
+                limit: limits.limit(model, .headphone),
+                onLimit: { [limits] in limits.set($0, model: model, channel: .headphone) }
             ))
         } else {
             channels.append(OutputChannel(

@@ -9,6 +9,7 @@ struct ApogeeBuddyApp: App {
     @StateObject private var keys = VolumeKeys()
     @StateObject private var readout = VolumeReadout()
     @StateObject private var recovery = GlueRecovery()
+    @StateObject private var limits = OutputLimits()
 
     var body: some Scene {
         MenuBarExtra {
@@ -20,8 +21,11 @@ struct ApogeeBuddyApp: App {
                 .environmentObject(keys)
                 .environmentObject(readout)
                 .environmentObject(recovery)
+                .environmentObject(limits)
         } label: {
-            MenuBarLabel(device: device, glue: glue, meters: meters, icon: meters.icon, keys: keys, readout: readout, recovery: recovery)
+            MenuBarLabel(
+                device: device, glue: glue, meters: meters, icon: meters.icon, keys: keys, readout: readout,
+                recovery: recovery, limits: limits)
         }
         .menuBarExtraStyle(.window)
     }
@@ -36,6 +40,7 @@ private struct MenuBarLabel: View {
     let keys: VolumeKeys
     @ObservedObject var readout: VolumeReadout
     let recovery: GlueRecovery
+    let limits: OutputLimits
 
     var body: some View {
         Image(nsImage: MenuBarIcon.image(for: iconState, model: device.displayModel, leds: leds, readout: readout.text, ring: ring))
@@ -43,6 +48,7 @@ private struct MenuBarLabel: View {
             .onAppear {
                 keys.attach(glue: glue, device: device)
                 recovery.attach(device: device, glue: glue)
+                limits.attach(device: device, glue: glue)
                 observeLevels()
                 sync()
             }

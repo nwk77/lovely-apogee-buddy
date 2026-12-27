@@ -29,6 +29,11 @@ final class DeviceController: ObservableObject {
     @Published private(set) var canSetVolume = false
     @Published private(set) var canMute = false
 
+    /// The loudest SP level allowed. A louder reading, from whatever raised it, is pulled back to this value.
+    var volumeLimitDB: Float? {
+        didSet { if volumeLimitDB != oldValue { enforceLimit() } }
+    }
+
     private typealias Registration = (AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)
     private var systemListener: Registration?
     private var deviceListeners: [Registration] = []
@@ -61,11 +66,21 @@ final class DeviceController: ObservableObject {
 
     func setVolumeDB(_ value: Float) {
         guard let id = deviceID, canSetVolume else { return }
-        let clamped = min(max(value, volumeRangeDB.lowerBound), volumeRangeDB.upperBound)
+        var clamped = min(max(value, volumeRangeDB.lowerBound), volumeRangeDB.upperBound)
+        if let limit = volumeLimitDB { clamped = min(clamped, limit) }
         volumeDB = clamped
         CA.set(id, outVolumeDB, Float32(clamped))
         if isMuted, canMute { CA.set(id, outMute, UInt32(0)) }
         reloadValues()
+    }
+
+    /// Writes the limit back when the level is above it. The mute state is left as it is.
+    private func enforceLimit() {
+        guard let id = deviceID, canSetVolume, let limit = volumeLimitDB,
+              OutputLimits.exceeds(Double(volumeDB), limit: Double(limit)) else { return }
+        CA.set(id, outVolumeDB, Float32(limit))
+        volume = CA.get(id, outVolumeScalar, initial: Float32(0)) ?? volume
+        volumeDB = CA.get(id, outVolumeDB, initial: Float32(0)) ?? limit
     }
 
     func setInputGainDB(_ value: Float) {
@@ -99,6 +114,7 @@ final class DeviceController: ObservableObject {
         volume = CA.get(id, outVolumeScalar, initial: Float32(0)) ?? 0
         volumeDB = CA.get(id, outVolumeDB, initial: Float32(0)) ?? 0
         isMuted = (CA.get(id, outMute, initial: UInt32(0)) ?? 0) != 0
+        enforceLimit()
         sampleRate = CA.get(id, nominalRate, initial: Float64(0)) ?? 0
         inputChannels = max(CA.inputChannelCount(id), 0)
         if model?.hasCoreAudioInputGain == true, inputGain != nil {
